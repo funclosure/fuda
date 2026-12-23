@@ -1,0 +1,28 @@
+# Fuda for agents
+
+The tickets of the person you work for. `fuda help` is the whole manual; add `--json` to any command to get JSON.
+
+**Say who you are:** `--by "<your session's name>"` on each change, or `FUDA_BY` set where your session starts (an `export` in one tool call is gone in the next). Without either, a Claude session signs as `claude <id>`, and other agents may sign as the person.
+
+**Before you file one,** look for it: `fuda search lamp switch` (every word must be there).
+
+**File it.** The title says what's wrong or wanted; the description says why, and how to tell it's done.
+
+    fuda new "The desk lamp ignores its switch" -p Home -l bug --priority high -b - <<'EOF'
+    Pressing the switch does nothing. Seen twice today.
+    Done when: the switch turns it on and off.
+    EOF
+
+**Work on it.**
+
+    fuda ls -p Home -s todo                 what's waiting
+    fuda move 12 in-progress                when you start; "In Progress already" means someone else has it: ask first
+    fuda show 12                            read it all, comments too
+    fuda comment 12 "Found it: the wire."   what you learned, decided or need
+    fuda move 12 in-review                  when the person should look; say in a comment what to look at
+    fuda move 12 done                       when it's finished and checked
+    fuda link 12 blocks 15                  also blocked-by, child-of, duplicates, related
+
+A picture at `files/FUN-12/lamp.png` is in the tracker's folder: `~/.fuda/files/FUN-12/lamp.png`.
+
+**Take care.** Never edit the files in the tickets' folder, and never post to the page's server: what goes through it is signed as the person. Use the command. To rewrite a description, `show` it first, then `edit 12 -b - --rev <rev>`; if it's refused, someone changed it: read it again. Prefer a comment to a rewrite. There's no delete: `move 12 canceled`, and say why. If a warning says a file can't be read, tell the person and leave the file alone.

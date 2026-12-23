@@ -1,0 +1,16 @@
+{
+  "name": "fuda",
+  "description": "A small ticket tracker for one person and their coding agents",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "bin": { "fuda": "bin/fuda" },
+  "scripts": {
+    "test": "bun test --parallel",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p web"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.4.5",
+    "typescript": "^7.0.2"
+  }
+}

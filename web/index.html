@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Fuda</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="/icon.svg">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<svg class="sprites" aria-hidden="true">
+  <symbol id="Backlog" viewBox="0 0 14 14"><circle class="ring dash" cx="7" cy="7" r="5.750"/></symbol>
+  <symbol id="Todo" viewBox="0 0 14 14"><circle class="ring" cx="7" cy="7" r="5.750"/></symbol>
+  <symbol id="In-Progress" viewBox="0 0 14 14"><circle class="ring" cx="7" cy="7" r="5.750"/><circle class="pie half" cx="7" cy="7" r="1.750" transform="rotate(-90 7 7)"/></symbol>
+  <symbol id="In-Review" viewBox="0 0 14 14"><circle class="ring" cx="7" cy="7" r="5.750"/><circle class="pie most" cx="7" cy="7" r="1.750" transform="rotate(-90 7 7)"/></symbol>
+  <symbol id="Done" viewBox="0 0 14 14"><circle class="full" cx="7" cy="7" r="6.500"/><path class="cut" d="M4.300 7.200l1.900 1.900 3.600-3.900"/></symbol>
+  <symbol id="Canceled" viewBox="0 0 14 14"><circle class="full" cx="7" cy="7" r="6.500"/><path class="cut" d="M5 5l4 4M9 5l-4 4"/></symbol>
+  <symbol id="Urgent" viewBox="0 0 14 14"><rect class="full" x="1" y="1" width="12" height="12" rx="3"/><path class="cut" d="M7 4v3.500M7 10v.1"/></symbol>
+  <symbol id="High" viewBox="0 0 14 14"><path class="bar" d="M2.500 12V9M7 12V6M11.500 12V3"/></symbol>
+  <symbol id="Medium" viewBox="0 0 14 14"><path class="bar" d="M2.500 12V9M7 12V6"/><path class="bar off" d="M11.500 12V3"/></symbol>
+  <symbol id="Low" viewBox="0 0 14 14"><path class="bar" d="M2.500 12V9"/><path class="bar off" d="M7 12V6M11.500 12V3"/></symbol>
+  <symbol id="None" viewBox="0 0 14 14"><path class="bar off" d="M2 7h1.500M6.250 7h1.500M10.500 7H12"/></symbol>
+  <symbol id="label" viewBox="0 0 14 14"><path class="ring" d="M1.750 3.250v3.600c0 .400.150.770.430 1.050l4.200 4.200a1.500 1.500 0 0 0 2.120 0l3.600-3.600a1.500 1.500 0 0 0 0-2.120l-4.200-4.200a1.500 1.500 0 0 0-1.050-.430h-3.600a1.500 1.500 0 0 0-1.500 1.500z"/><circle class="full" cx="4.600" cy="4.600" r="1"/></symbol>
+  <symbol id="project" viewBox="0 0 14 14"><rect class="ring" x="1.750" y="1.750" width="10.500" height="10.500" rx="2.750"/><path class="ring" d="M4.500 5h5M4.500 7.800h3"/></symbol>
+  <symbol id="back" viewBox="0 0 14 14"><path class="ring" d="M8.750 2.750L4.500 7l4.250 4.250"/></symbol>
+</svg>
+
+<nav id="side" aria-label="Projects">
+  <p><svg class="fuda" viewBox="0 0 32 32" aria-hidden="true"><path fill-rule="evenodd" d="M11.57 0.63A2 2 0 0 1 13.02 0L18.98 0A2 2 0 0 1 20.43 0.63L27.45 8.06A2 2 0 0 1 28 9.44L28 15.42A0.8 0.8 0 0 1 27.45 16.18L5.05 23.65A0.8 0.8 0 0 1 4 22.89L4 9.44A2 2 0 0 1 4.55 8.06zM13.4 8a2.6 2.6 0 1 0 5.2 0a2.6 2.6 0 1 0 -5.2 0z"/><path class="stub" d="M4 27.78A0.8 0.8 0 0 1 4.55 27.02L26.95 19.55A0.8 0.8 0 0 1 28 20.31L28 30A2 2 0 0 1 26 32L6 32A2 2 0 0 1 4 30z"/></svg> Fuda</p>
+  <button data-do="Search">Search<kbd>/</kbd></button>
+  <button data-do="New ticket">New ticket<kbd>C</kbd></button>
+  <div id="projects"></div>
+  <button data-do="Commands" class="last">Commands<span class="keys"><kbd>⌘</kbd><kbd>K</kbd></span></button>
+</nav>
+
+<main>
+  <section id="tickets">
+    <header><button id="where" data-do="Go to project"></button><div id="views" role="group" aria-label="Which tickets"></div><span id="picked"></span><button class="phone" data-do="Search" aria-label="Search">Search</button><button class="phone" data-do="New ticket" aria-label="New ticket">New</button></header>
+    <div id="list" role="listbox" aria-label="Tickets" aria-multiselectable="true" tabindex="0"></div>
+  </section>
+  <section id="ticket" aria-label="Ticket" tabindex="-1">
+    <header><button data-do="Back" aria-label="Back" title="Back (Esc)"><svg class="mark"><use href="#back"/></svg></button><span id="crumb"></span><span id="place"></span><button class="phone" data-do="Commands">Actions</button></header>
+    <div class="page">
+      <div id="text"></div>
+      <aside id="props" aria-label="Properties"></aside>
+      <div id="talk"><div id="said"></div>
+        <form id="reply"><textarea id="comment" rows="1" placeholder="Leave a comment" aria-label="Leave a comment"></textarea><button>Comment<kbd>⌘</kbd><kbd>⏎</kbd></button></form></div>
+    </div>
+  </section>
+</main>
+
+<dialog id="new" aria-label="New ticket"><form>
+  <input id="new-title" placeholder="Title" aria-label="Title" autocomplete="off">
+  <textarea id="new-body" rows="4" placeholder="Description, in Markdown" aria-label="Description"></textarea>
+  <div id="new-props"></div>
+  <footer><button type="submit" class="main">Create ticket<kbd>⌘</kbd><kbd>⏎</kbd></button></footer>
+</form></dialog>
+<dialog id="menu" aria-label="Menu"><p id="about"></p><input id="ask" role="combobox" aria-expanded="true" aria-controls="choices" aria-autocomplete="list" autocomplete="off" spellcheck="false"><div id="choices" role="listbox"></div></dialog>
+<div id="word" role="status"></div>
+<script type="module" src="/app.js"></script>
+</body>
+</html>

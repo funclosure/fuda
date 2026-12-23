@@ -1,0 +1,168 @@
+import { afterEach, describe, expect, test } from "bun:test";
+import fs from "node:fs";
+import { join } from "node:path";
+import { makeGuard, servedNames } from "../src/guard.ts";
+import { render } from "../src/markdown.ts";
+import { serve } from "../src/serve.ts";
+import { run, scratch } from "./scratch.ts";
+
+const stops: (() => unknown)[] = [];
+afterEach(async () => { for (const stop of stops.splice(0)) await stop(); });
+async function page() {
+  const s = scratch(), server = await serve(s.store, { port: 0, by: "Alex" });
+  stops.push(() => server.stop());
+  const at = `http://127.0.0.1:${server.port}`;
+  return { ...s, server, at,
+    get: async (path: string) => (await fetch(at + path)).json(),
+    post: async (path: string, body: object, headers = {}) => {
+      const r = await fetch(at + path, { method: "POST", body: JSON.stringify(body), headers: { "content-type": "application/json", ...headers } });
+      return { status: r.status, ...(await r.json()) };
+    } };
+}
+
+describe("the guard", () => {
+  const ask = async (headers: Record<string, string>, o: { method?: string; path?: string; extra?: string[] } = {}) =>
+    (await makeGuard(5290, o.extra ?? [], null)(new Request(`http://localhost:5290${o.path ?? "/api/tickets"}`, { method: o.method ?? "GET", headers })))?.status ?? 200;
+  const json = { host: "localhost:5290", "content-type": "application/json" };
+
+  test("answers this Mac's own names on its port, and no other name", async () => {
+    for (const host of ["localhost:5290", "127.0.0.1:5290", "[::1]:5290", "LOCALHOST:5290"]) expect(await ask({ host })).toBe(200);
+    for (const host of ["evil.example", "evil.example:5290", "localhost", "localhost:80", "localhost:5290.evil.example", "127.0.0.1.nip.io:5290", ""]) expect(await ask({ host })).toBe(403);
+    expect(await ask({ host: "mac.example.ts.net" }, { extra: ["mac.example.ts.net"] })).toBe(200);
+  });
+  test("refuses another site's page, whatever it sends", async () => {
+    for (const origin of ["https://evil.example", "http://localhost:3000", "http://127.0.0.1:5290", "null", "file://", "http://localhost:5290.evil.example"])
+      expect(await ask({ ...json, origin }, { method: "POST", path: "/api/change" })).toBe(403);
+    expect(await ask({ ...json, origin: "http://localhost:5290" }, { method: "POST", path: "/api/change" })).toBe(200);
+    for (const site of ["cross-site", "same-site"]) {
+      const visit = { host: "localhost:5290", "sec-fetch-site": site, "sec-fetch-mode": "navigate", "sec-fetch-dest": "document" };
+      expect(await ask(visit, { path: "/" })).toBe(200);                                   // (a link to the page, followed)
+      expect(await ask(visit)).toBe(403);
+      expect(await ask({ ...visit, "sec-fetch-dest": "iframe" }, { path: "/" })).toBe(403);
+      expect(await ask({ ...visit, "sec-fetch-mode": "no-cors", "sec-fetch-dest": "image" }, { path: "/files/FUN-1/a.png" })).toBe(403);
+    }
+  });
+  test("only JSON changes anything, and only by POST", async () => {
+    for (const type of ["text/plain", "application/x-www-form-urlencoded", "multipart/form-data", ""]) expect(await ask({ ...json, "content-type": type }, { method: "POST" })).toBe(415);
+    for (const method of ["PUT", "DELETE", "PATCH", "OPTIONS"]) expect(await ask(json, { method })).toBe(405);
+  });
+  test("knows the Tailscale names that lead to its port, and only those", () => {
+    const status = { Web: { "mac.example.ts.net:443": { Handlers: { "/": { Proxy: "http://127.0.0.1:5290" } } }, "mac.example.ts.net:8443": { Handlers: { "/": { Proxy: "http://127.0.0.1:4480" } } }, "x.ts.net:443": { Handlers: { "/": { Proxy: "http://10.0.0.1:5290" } } } } };
+    expect(servedNames(status, 5290)).toEqual(["mac.example.ts.net:443"]);
+    expect(servedNames({}, 5290)).toEqual([]);
+  });
+});
+
+describe("the server", () => {
+  test("listens on this Mac only, and guards every path", async () => {
+    const { at, server } = await page();
+    const listening = Bun.spawnSync(["/usr/sbin/lsof", "-nP", `-iTCP:${server.port}`, "-sTCP:LISTEN", "-Fn"]).stdout.toString().split("\n").filter((l) => l.startsWith("n"));
+    expect(listening).toEqual([`n127.0.0.1:${server.port}`]);
+    for (const path of ["/", "/app.js", "/style.css", "/icon.svg", "/api/tickets", "/api/search?q=a", "/api/ticket/FUN-1", "/api/events", "/files/FUN-1/a.png", "/nowhere"]) {
+      const r = await fetch(at + path, { headers: { host: "evil.example" } });
+      expect([path, r.status]).toEqual([path, 403]);
+      expect(r.headers.get("content-security-policy")).toContain("default-src 'none'");
+    }
+  });
+  test("gives the page, the list, a ticket, and what a search finds", async () => {
+    const p = await page();
+    p.store.create({ title: "修好書桌的燈", project: "Home", body: "It *flickers*." }, "Robin");
+    p.store.create({ title: "Other", body: "the 燈 again" }, "Robin");
+    p.store.link("FUN-1", "blocks", "FUN-2", "Robin");
+    expect(await (await fetch(p.at)).text()).toContain("<title>Fuda</title>");
+    await Bun.sleep(150);
+    const all = await p.get("/api/tickets");
+    expect(all.tickets.map((t: any) => [t.id, t.title, t.project])).toEqual([["FUN-1", "修好書桌的燈", "Home"], ["FUN-2", "Other", ""]]);
+    expect(await p.get("/api/ticket/FUN-2")).toMatchObject({ id: "FUN-2", html: "<p>the 燈 again</p>\n", backlinks: [{ kind: "blocked-by", id: "FUN-1" }] });
+    expect(await p.get(`/api/search?q=${encodeURIComponent("燈")}`)).toEqual([{ id: "FUN-1", match: "" }, { id: "FUN-2", match: "the 燈 again" }]);
+    expect((await fetch(p.at + "/api/ticket/FUN-9")).status).toBe(400);
+  });
+  test("tells an open page about a change made by the command, and names a file it can't read", async () => {
+    const p = await page();
+    p.store.create({ title: "One" }, "Robin");
+    await Bun.sleep(150);
+    const reader = (await fetch(p.at + "/api/events")).body!.pipeThrough(new TextDecoderStream()).getReader();
+    let heard = "";
+    const until = async (what: string) => { while (!heard.includes(what)) heard += (await reader.read()).value ?? ""; };
+    await run(p.home, ["move", "1", "done", "--by", "Max"]);
+    await until('"status":"Done"');
+    fs.writeFileSync(p.file("FUN-2"), "not a ticket");
+    await until("FUN-2.md");
+    expect((await p.get("/api/tickets")).tickets.map((t: any) => t.id)).toEqual(["FUN-1"]);
+    await reader.cancel();
+  });
+  test("changes land in the files under the page's name, and a stale description is refused", async () => {
+    const p = await page();
+    expect((await p.post("/api/new", { title: "One", body: "first" })).ticket.id).toBe("FUN-1");
+    const { rev } = await p.get("/api/ticket/FUN-1");
+    expect((await p.post("/api/change", { id: "FUN-1", status: "Todo", priority: "High" })).row).toMatchObject({ status: "Todo", priority: "High" });
+    p.store.change("FUN-1", "Max", (t) => { t.body = "second"; return "edit"; });
+    expect((await p.post("/api/change", { id: "FUN-1", body: "mine", rev })).status).toBe(409);
+    expect(p.store.read("FUN-1").body).toBe("second");
+    expect((await p.post("/api/comment", { id: "FUN-1", body: "好" })).ticket.comments[0]).toMatchObject({ by: "Alex", html: "<p>好</p>\n" });
+    expect(await p.post("/api/change", { id: "FUN-1", status: "Nope" })).toMatchObject({ status: 400, error: expect.stringContaining("status must be") });
+    expect((await p.post("/api/change", { id: "FUN-1", status: "Done" }, { origin: "https://evil.example" })).status).toBe(403);
+    expect(p.git("log", "-1", "--format=%an")).toBe("Alex");
+  });
+  test("a field someone else changed is refused when the page says what it expected", async () => {
+    const p = await page();
+    p.store.create({ title: "One" }, "Robin");
+    p.store.change("FUN-1", "Max", (t) => { t.title = "Max's"; t.status = "Done"; return "x"; });
+    for (const [to, was] of [[{ title: "Mine" }, { title: "One" }], [{ status: "Backlog" }, { status: "Todo" }]]) expect((await p.post("/api/change", { id: "FUN-1", ...to, was })).status).toBe(409);
+    expect(p.store.read("FUN-1")).toMatchObject({ title: "Max's", status: "Done" });
+    expect((await p.post("/api/change", { id: "FUN-1", title: "Mine", was: { title: "Max's" } })).status).toBe(200);
+  });
+  test("refuses what's far too long, and writes nothing of it", async () => {
+    const p = await page();
+    p.store.create({ title: "One" }, "Robin");
+    const commits = () => p.git("rev-list", "--count", "HEAD"), before = commits();
+    expect(await p.post("/api/change", { id: "FUN-1", title: "a".repeat(501) })).toMatchObject({ status: 400, error: expect.stringContaining("the most is 500") });
+    expect(await p.post("/api/comment", { id: "FUN-1", body: "燈".repeat(70_000) })).toMatchObject({ status: 400, error: expect.stringContaining("the most is 200 KB") });
+    expect((await fetch(p.at + "/api/comment", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id: "FUN-1", body: "a".repeat(5_000_000) }) })).status).toBe(413);
+    expect(commits()).toBe(before);
+  });
+  test("says from Linear for what Linear signed with its one account, and leaves the files alone", async () => {
+    const p = await page();
+    const at = "2026-12-01T00:00:00.000Z", old = { title: "Old", status: "Done", by: "The Account", created: at, updated: at, linear: { url: "https://linear.app/x" }, comments: [{ at, by: "The Account", body: "Built" }, { at, by: "Max", body: "Seen" }] };
+    p.store.import([{ ...old, id: "FUN-1" }], "Max");
+    p.store.create({ title: "New" }, "Robin");
+    await Bun.sleep(150);
+    const t = await p.get("/api/ticket/FUN-1");
+    expect([t.by, ...t.comments.map((c: any) => c.by), (await p.get("/api/ticket/FUN-2")).by]).toEqual(["from Linear", "from Linear", "Max", "Robin"]);
+    expect(p.store.read("FUN-1").by).toBe("The Account");
+  });
+  test("serves a ticket's own files, and nothing else on the disk", async () => {
+    const p = await page();
+    fs.mkdirSync(join(p.home, "files/FUN-1"), { recursive: true });
+    for (const [name, text] of [["a.png", "png"], ["b.html", "<script>1</script>"], ["c.svg", "<svg/>"]] as const) fs.writeFileSync(join(p.home, "files/FUN-1", name), text);
+    fs.symlinkSync("/etc/hosts", join(p.home, "files/FUN-1/d.png"));
+    const got = async (path: string) => { const r = await fetch(p.at + path); return [r.status, r.headers.get("content-type"), r.headers.get("content-disposition")]; };
+    expect(await got("/files/FUN-1/a.png")).toEqual([200, "image/png", null]);
+    for (const f of ["b.html", "c.svg"]) expect(await got(`/files/FUN-1/${f}`)).toEqual([200, "application/octet-stream", "attachment"]);
+    for (const f of ["/files/FUN-1/d.png", "/files/FUN-1/..%2f..%2ffuda.json", "/files/../fuda.json", "/files/FUN-1/.git", "/fuda.json", "/tickets/FUN-1.md"]) expect((await got(f))[0]).toBe(404);
+  });
+});
+
+describe("a ticket's Markdown", () => {
+  test("can't run anything or load anything from elsewhere", () => {
+    const html = render(`<script>alert(1)</script> <img src=x onerror=alert(1)> [a](javascript:alert(1)) [b](JaVaScRiPt:alert(1)) [c](data:text/html,x) [d](//evil.example)
+![e"><img src=x onerror=alert(1)>](https://evil.example/x.png) ![f](files/FUN-1/../../fuda.json) ![g](/api/tickets)
+
+>>> <img src=x onerror=alert(1)>
+
+in
+
+>>>`);
+    const tags: string[] = [], links: string[] = [];
+    new HTMLRewriter().on("*", { element(e) { tags.push(e.tagName); for (const [k, v] of e.attributes) { expect(k).toBeOneOf(["href", "target", "rel", "alt"]); if (k === "href") links.push(v); } } }).transform(html);
+    expect(tags).not.toContain("script");
+    expect(tags).not.toContain("img");
+    expect(links).toEqual(["https://evil.example/x.png"]);
+  });
+  test("shows its own pictures, and folds what Linear folded", () => {
+    expect(render("![lamp](files/FUN-1/a.png)")).toContain('<img src="/files/FUN-1/a.png" alt="lamp"');
+    expect(render(">>> Agent notes\n\n- a\n\n>>>\n\nafter")).toBe("<details><summary>Agent notes</summary><ul>\n<li>a</li>\n</ul>\n</details><p>after</p>\n");
+    expect(render("```\n>>> not a fold\n```")).toContain("&gt;&gt;&gt; not a fold");
+    expect(render(">>> never closed\n\ntext")).toContain("text");
+  });
+});

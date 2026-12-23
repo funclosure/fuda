@@ -1,0 +1,95 @@
+<p align="center"><img src="web/icon.svg" alt="" width="72"></p>
+
+<h1 align="center">Fuda 札</h1>
+
+<p align="center">A small ticket tracker for one person and their coding agents.</p>
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/list-dark.png">
+    <img src="docs/list-light.png" alt="Fuda's page: a list of tickets grouped by status, with their numbers, labels and projects, and the projects down the side">
+  </picture>
+</p>
+
+- **Your tickets are files.** Each is a Markdown file in a git repository on your Mac. You can read them without Fuda, and every change has a name on it and a way back.
+- **Your agents use the command.** `fuda` is short, answers in JSON when asked, and lets many sessions write at once without losing a change.
+- **You use the page.** One thing on screen at a time, and a key for everything. What an agent changes shows up by itself.
+
+There are no teams, permissions, cycles, estimates or notifications. *Fuda* (札) is Japanese for a wooden tag, a slip or a ticket.
+
+## Install
+
+You need a Mac, git and [Bun](https://bun.sh) (made with 1.4.2). There's nothing else to install.
+
+```sh
+git clone https://github.com/funclosure/fuda.git
+ln -s "$PWD/fuda/bin/fuda" ~/.local/bin/fuda      # or any other folder on your PATH
+fuda init --prefix FUN                            # your tickets will be FUN-1, FUN-2…, in ~/.fuda
+```
+
+## Use it
+
+```sh
+fuda new "The desk lamp ignores its switch" -p Home -l bug
+fuda ls
+fuda move 1 in-progress
+fuda comment 1 "Found it: the wire."
+fuda serve                                        # the page, at http://localhost:5290
+```
+
+`fuda help` is the whole manual. On the page, `⌘K` lists everything you can do, with its key. The ones to start with: `J` `K` to move, `Enter` to open, `C` for a new ticket, `S` for its status, `/` to search, `⌘Z` to undo.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/ticket-dark.png">
+    <img src="docs/ticket-light.png" alt="One ticket open: its description and comments, with its status, priority, project, labels and links at the side">
+  </picture>
+</p>
+
+## Your agents
+
+Add a line like this to your `CLAUDE.md` or `AGENTS.md`, with the path to your copy:
+
+> Tickets are in Fuda. Read /path/to/fuda/docs/agents.md before you file or move one.
+
+## Keep the page on
+
+This starts it when you log in, and again if it stops:
+
+```sh
+cat > ~/Library/LaunchAgents/local.fuda.plist <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>Label</key><string>local.fuda</string>
+  <key>ProgramArguments</key><array><string>$(command -v fuda)</string><string>serve</string></array>
+  <key>EnvironmentVariables</key><dict><key>PATH</key><string>$(dirname "$(command -v bun)"):$(dirname "$(command -v git)"):/usr/bin:/bin</string></dict>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+  <key>StandardOutPath</key><string>$HOME/Library/Logs/fuda.log</string>
+  <key>StandardErrorPath</key><string>$HOME/Library/Logs/fuda.log</string>
+</dict></plist>
+EOF
+launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/local.fuda.plist
+```
+
+After you update Fuda, restart it: `launchctl kickstart -k gui/$(id -u)/local.fuda`.
+
+## From your phone
+
+The page listens on your Mac only. With [Tailscale](https://tailscale.com), `tailscale serve --bg 5290` opens it to your own devices, and Fuda sees that by itself.
+
+**There's no login.** Whoever can reach the page can read and change your tickets, under your name. So keep it to a tailnet that's only yours, and never use `tailscale funnel`, which opens it to everyone.
+
+## Good to know
+
+- **Back it up.** `~/.fuda` is only on your Mac. It's a git repository, so you can push it to a private one.
+- **It runs on macOS only,** because of how it locks its files.
+- **It's made for one person.** With 5,000 tickets, a list takes about 0.2 seconds and a change 0.07.
+- **Coming from Linear?** `tools/linear.ts` brings your tickets in with their numbers, dates, comments and pictures, and changes nothing in Linear. An agent session with access to Linear fetches them; the top of the file says how.
+
+## Work on it
+
+`bun install` once (for the types only), then `bun run test` and `bun run typecheck`. To try things away from your own tickets: `export FUDA_HOME=/tmp/fuda-try`, then `bin/fuda init --prefix TRY`. [docs/design.md](docs/design.md) says how it works and why.
+
+MIT licence.
