@@ -58,10 +58,22 @@ describe("the server", () => {
     const { at, server } = await page();
     const listening = Bun.spawnSync(["/usr/sbin/lsof", "-nP", `-iTCP:${server.port}`, "-sTCP:LISTEN", "-Fn"]).stdout.toString().split("\n").filter((l) => l.startsWith("n"));
     expect(listening).toEqual([`n127.0.0.1:${server.port}`]);
-    for (const path of ["/", "/app.js", "/style.css", "/icon.svg", "/api/tickets", "/api/search?q=a", "/api/ticket/FUN-1", "/api/events", "/files/FUN-1/a.png", "/nowhere"]) {
+    for (const path of ["/", "/app.js", "/style.css", "/icon.svg", "/manifest.json", "/icon-512.png", "/api/tickets", "/api/search?q=a", "/api/ticket/FUN-1", "/api/events", "/files/FUN-1/a.png", "/nowhere"]) {
       const r = await fetch(at + path, { headers: { host: "evil.example" } });
       expect([path, r.status]).toEqual([path, 403]);
       expect(r.headers.get("content-security-policy")).toContain("default-src 'none'");
+    }
+  });
+  test("installs as an app: its name and icons, and nothing more let in for them", async () => {
+    const { at } = await page(), html = await (await fetch(at)).text(), linked = (rel: string) => new RegExp(`<link rel="${rel}" href="([^"]+)">`).exec(html)![1]!;
+    const r = await fetch(at + linked("manifest")), app: any = await r.json();
+    expect(r.headers.get("content-type")).toBe("application/manifest+json");
+    expect(r.headers.get("content-security-policy")).toBe("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; manifest-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'");
+    expect(app).toMatchObject({ name: "Fuda", start_url: "/", display: "standalone" });
+    for (const [src, sizes] of [[linked("apple-touch-icon"), "180x180"], ...app.icons.map((i: any) => [i.src, i.sizes])]) {
+      const icon = await fetch(at + src), png = Buffer.from(await icon.arrayBuffer());
+      expect([icon.headers.get("content-type"), `${png.readUInt32BE(16)}x${png.readUInt32BE(20)}`]).toEqual(["image/png", sizes]);
+      expect((await fetch(at + src, { headers: { "sec-fetch-site": "cross-site" } })).status).toBe(403);
     }
   });
   test("gives the page, the list, a ticket, and what a search finds", async () => {

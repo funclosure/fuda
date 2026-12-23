@@ -12,7 +12,7 @@ import { clean, FudaError, LINKS, PRIORITIES, revOf, STATUSES, type Ticket } fro
 const WEB = join(import.meta.dir, "../web");
 const TYPES: Record<string, string> = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp" };
 const HEADERS = {
-  "content-security-policy": "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+  "content-security-policy": "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; manifest-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
   "x-content-type-options": "nosniff", "referrer-policy": "no-referrer", "cache-control": "no-store",
 };
 
@@ -27,12 +27,15 @@ const row = (t: Ticket) => ({
 /** `onChange`: a command to run after a ticket changes; of `project` only, if that's given */
 export async function serve(store: Store, o: { port: number; by: string; guard?: ReturnType<typeof makeGuard>; onChange?: string; project?: string; times?: Parameters<typeof onChange>[1] }) {
   const built = await Bun.build({ entrypoints: [join(WEB, "app.ts")], target: "browser" });
-  const page: Record<string, [string, string]> = {
-    "/": [fs.readFileSync(join(WEB, "index.html"), "utf8"), "text/html; charset=utf-8"],
+  const file = (name: string) => fs.readFileSync(join(WEB, name));
+  const page: Record<string, [string | Buffer<ArrayBuffer>, string]> = {
+    "/": [file("index.html"), "text/html; charset=utf-8"],
     "/app.js": [await built.outputs[0]!.text(), "text/javascript; charset=utf-8"],
-    "/style.css": [fs.readFileSync(join(WEB, "style.css"), "utf8"), "text/css; charset=utf-8"],
-    "/icon.svg": [fs.readFileSync(join(WEB, "icon.svg"), "utf8"), "image/svg+xml"],
+    "/style.css": [file("style.css"), "text/css; charset=utf-8"],
+    "/icon.svg": [file("icon.svg"), "image/svg+xml"],
+    "/manifest.json": [file("manifest.json"), "application/manifest+json"],
   };
+  for (const size of [180, 192, 512]) page[`/icon-${size}.png`] = [file(`icon-${size}.png`), "image/png"];
 
   let tickets = new Map<string, Ticket>(), unreadable: Unreadable[] = [];
   const open = new Set<ReadableStreamDefaultController<string>>();

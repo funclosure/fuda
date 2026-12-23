@@ -73,6 +73,7 @@ Who wrote it: `--by`, else `FUDA_BY`, else the Claude session's id, else the Mac
 - **A change shows at once** and is then saved through the same `src/store.ts`; `⌘Z` takes back what you changed, unless a session has changed it since. The server tells every open page when a file changes, whoever changed it.
 - **Nothing moves under the reader:** a ticket you're on keeps its place if a session moves it, until you go on. Words not sent yet are kept in the browser.
 - **Safe:** it listens on 127.0.0.1 only, and `src/guard.ts` checks every request before anything else. A ticket's Markdown can't run a script or load anything from elsewhere (`src/markdown.ts`).
+- **An app:** `web/manifest.json` and three PNGs of `web/icon.svg`, its colour to the edges, let it be added to the Dock or a phone's home screen. The system rounds the corners. There's no offline copy: without the server there's nothing to show.
 - **Who wrote it:** the page signs with the name `fuda serve` was started with. Linear signed all sessions' work as one account, so the page shows that as "from Linear"; the files keep the name.
 
 ## Built with

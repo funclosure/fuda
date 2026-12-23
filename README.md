@@ -73,11 +73,13 @@ EOF
 launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/local.fuda.plist
 ```
 
+To give it a window of its own and a place in the Dock, open it in Safari and choose File, then Add to Dock. In Chrome it's in the menu, under Cast, save, and share.
+
 After you update Fuda, restart it: `launchctl kickstart -k gui/$(id -u)/local.fuda`.
 
 ## From your phone
 
-The page listens on your Mac only. With [Tailscale](https://tailscale.com), `tailscale serve --bg 5290` opens it to your own devices, and Fuda sees that by itself.
+The page listens on your Mac only. With [Tailscale](https://tailscale.com), `tailscale serve --bg 5290` opens it to your own devices, and Fuda sees that by itself. On an iPhone, Share, then Add to Home Screen, makes it an app there too.
 
 **There's no login.** Whoever can reach the page can read and change your tickets, under your name. So keep it to a tailnet that's only yours, and never use `tailscale funnel`, which opens it to everyone.
 
