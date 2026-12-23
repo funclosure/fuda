@@ -37,7 +37,7 @@ fuda comment 1 "Found it: the wire."
 fuda serve                                        # the page, at http://localhost:5290
 ```
 
-`fuda help` is the whole manual. On the page, `⌘K` lists everything you can do, with its key. The ones to start with: `J` `K` to move, `Enter` to open, `C` for a new ticket, `S` for its status, `/` to search, `⌘Z` to undo.
+`fuda help` is the whole manual. On the page, `⌘K` lists everything you can do, with its key. The ones to start with: `J` `K` to move, `Enter` to open, `C` for a new ticket, `S` for its status, `/` to search, `⌘Z` to undo. Paste or drop a picture while you write, and it's kept with the ticket.
 
 <p align="center">
   <picture>

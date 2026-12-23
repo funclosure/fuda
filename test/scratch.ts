@@ -9,6 +9,9 @@ export const FUDA = join(import.meta.dir, "../bin/fuda");
 const root = fs.mkdtempSync(join(tmpdir(), "fuda-test-"));
 afterAll(() => fs.rmSync(root, { recursive: true, force: true }));
 
+/** the smallest PNG there is, in as many different ones as you like */
+export const png = (n = 0) => Buffer.concat([Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64"), Buffer.from(n ? String(n) : "")]);
+
 let count = 0;
 export const emptyFolder = () => join(root, `${++count}`);
 

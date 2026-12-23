@@ -103,6 +103,7 @@ header { position: sticky; top: 0; z-index: 1; display: flex; align-items: cente
 h1, #text > form input { margin: 0 0 16px; font-size: 24px; line-height: 1.300; font-weight: 600; letter-spacing: -.012em; text-wrap: pretty; overflow-wrap: anywhere; }
 #text > form textarea { min-height: 240px; font: 14px/1.600 ui-monospace, "SF Mono", monospace; }
 #text > form footer { display: flex; align-items: center; gap: 8px; margin-top: 16px; }
+#text > form .pic { margin-left: auto; }
 #text > form .note { margin: 0 0 12px; color: var(--soft); font-size: 13px; }
 .links { margin: 24px 0 0; padding: 0; list-style: none; font-size: 13px; }
 .md:empty::before { content: "No description. E to write one."; color: var(--faint); }
@@ -117,14 +118,19 @@ h1, #text > form input { margin: 0 0 16px; font-size: 24px; line-height: 1.300; 
 #reply { padding: 12px; border: 1px solid var(--line); border-radius: 8px; }
 #reply:focus-within { border-color: var(--faint); }
 #reply textarea { max-height: 50vh; }
-#reply button { display: none; margin: 10px 0 0 auto; }
-#reply:focus-within button, #reply.full button { display: block; }
-.main, .plain, #reply button { height: 28px; padding: 0 12px; border-radius: 6px; font-size: 13px; font-weight: 500; }
-.main, #reply button { background: var(--ink); color: var(--bg); }
-.main kbd, .plain kbd, #reply kbd { margin-left: 8px; }
+#reply footer { display: none; justify-content: flex-end; gap: 8px; margin-top: 10px; }
+#reply:focus-within footer, #reply.full footer { display: flex; }
+.main, .plain { height: 28px; padding: 0 12px; border-radius: 6px; font-size: 13px; font-weight: 500; }
+.main { background: var(--ink); color: var(--bg); }
+.main kbd, .plain kbd { margin-left: 8px; }
+.pic { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 6px; }
+.pic:hover { background: var(--hover); }
+.thumbs { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.thumbs:empty { display: none; }
+.thumbs img { height: 56px; max-width: 120px; object-fit: cover; border: 1px solid var(--line); border-radius: 6px; color: var(--soft); font-size: 12px; }
 kbd + kbd { margin-left: 1px !important; }
 .keys kbd + kbd { margin-left: 0 !important; }
-.main kbd, #reply kbd { color: inherit; opacity: .600; }
+.main kbd { color: inherit; opacity: .600; }
 .plain:hover { background: var(--hover); }
 
 .md { overflow-wrap: anywhere; }
@@ -174,7 +180,7 @@ dialog[open] { animation: in var(--t); }
 #new-props { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 14px; }
 #new-props button { display: inline-flex; align-items: center; gap: 7px; height: 26px; padding: 0 9px; border: 1px solid var(--line); border-radius: 6px; font-size: 12px; }
 #new-props button:hover { background: var(--hover); }
-#new footer { display: flex; justify-content: flex-end; margin: 14px -18px 0; padding: 12px 18px 0; border-top: 1px solid var(--line); }
+#new footer { display: flex; justify-content: flex-end; gap: 8px; margin: 14px -18px 0; padding: 12px 18px 0; border-top: 1px solid var(--line); }
 
 #word { position: fixed; right: 24px; bottom: max(24px, env(safe-area-inset-bottom)); z-index: 2; display: flex; gap: 14px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); box-shadow: 0 6px 24px rgb(0 0 0 / .140); }
 #word:empty { display: none; }
@@ -216,7 +222,8 @@ dialog[open] { animation: in var(--t); }
   #place { font-size: 13px; }
   #props button { min-height: 40px; font-size: 14px; }
   .links li, .links a { min-height: 40px; line-height: 40px; }
-  .main, .plain, #reply button, #new-props button { height: 40px; font-size: 15px; }
+  .main, .plain, #new-props button { height: 40px; font-size: 15px; }
+  .pic { width: 40px; height: 40px; }
   dialog { margin: max(8px, env(safe-area-inset-top)) auto auto; width: calc(100vw - 16px); }
   .item { min-height: 44px; }
   #word { left: 16px; right: 16px; justify-content: space-between; }

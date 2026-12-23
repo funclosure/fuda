@@ -188,7 +188,7 @@ async function show(id: string) {
   $("props").replaceChildren(...drawProps(t));
   $("said").replaceChildren(...t.comments.map((c) => el("div", { class: "said" }, el("p", {}, el("b", {}, c.by), when(c.at)), markdown(c.html))));
   if (same) page.querySelectorAll("details").forEach((d, i) => { d.open = unfolded[i] ?? false; });
-  else { page.scrollTop = 0; comment.value = saved(`comment ${id}`); $("reply").classList.toggle("full", !!comment.value); }
+  else { page.scrollTop = 0; comment.value = saved(`comment ${id}`); thumbs(comment); $("reply").classList.toggle("full", !!comment.value); }
 }
 function drawText(t: Whole) {
   const links = [...t.links, ...t.backlinks];
@@ -232,7 +232,7 @@ function onSend(form: HTMLFormElement | HTMLElement, send: () => Promise<unknown
     e.preventDefault();
     if (busy) return;
     hold(true);
-    try { await send(); } catch (err: any) { say(err.message); } finally { hold(false); }           // (what you wrote stays)
+    try { await adding; await send(); } catch (err: any) { say(err.message); } finally { hold(false); }           // (what you wrote stays)
   };
 }
 async function edit() {
@@ -251,7 +251,7 @@ async function edit() {
   editing = id;
   const title = el("input", { id: "edit-title", "aria-label": "Title" }) as HTMLInputElement, body = el("textarea", { id: "edit-body", "aria-label": "Description" }) as HTMLTextAreaElement;
   title.value = draft.title; body.value = draft.body;
-  const note = el("div"), form = el("form", {}, note, title, body, el("footer", {}, el("button", { class: "main" }, "Save", el("kbd", {}, "⌘"), el("kbd", {}, "⏎")), el("button", { class: "plain", type: "button" }, "Discard")));
+  const note = el("div"), form = el("form", {}, note, title, body, el("footer", {}, el("button", { class: "main" }, "Save", el("kbd", {}, "⌘"), el("kbd", {}, "⏎")), el("button", { class: "plain", type: "button" }, "Discard"), picButton()));
   form.oninput = () => { draft.title = title.value; draft.body = body.value; save(`edit ${id}`, JSON.stringify(draft)); };
   form.querySelector<HTMLElement>(".plain")!.onclick = () => { save(`edit ${id}`, ""); leaveEdit(); };
   onSend(form, async () => {
@@ -266,7 +266,7 @@ async function edit() {
     }
     save(`edit ${id}`, ""); leaveEdit(); say(`${id} saved.`);
   });
-  $("text").replaceChildren(form);
+  $("text").replaceChildren(form); thumbs(body);
   body.focus(); body.setSelectionRange(0, 0); page.scrollTop = 0;
 }
 function stopEditing() { editing = ""; }
@@ -278,8 +278,50 @@ onSend($("reply"), async () => {
   if (!text.trim()) return;
   await server("/api/comment", { id, body: text });
   save(`comment ${id}`, "");
-  if (reading() === id) { comment.value = ""; $("reply").classList.remove("full"); page.focus({ preventScroll: true }); await show(id); page.scrollTop = page.scrollHeight; }
+  if (reading() === id) { comment.value = ""; thumbs(comment); $("reply").classList.remove("full"); page.focus({ preventScroll: true }); await show(id); page.scrollTop = page.scrollHeight; }
 });
+
+// ---- pictures: each waits at the server until the text that names it is sent, and is then kept with it, as one change ----
+const chooser = el("input", { type: "file", accept: "image/png,image/jpeg,image/gif,image/webp", multiple: "" }) as HTMLInputElement;
+chooser.onchange = () => { add([...chooser.files!]); chooser.value = ""; };
+const picButton = () => document.querySelector(".pic")!.cloneNode(true);
+let adding: Promise<unknown> = Promise.resolve();                 // (sending waits for it)
+const base64 = (f: File) => new Promise<string>((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(",")[1] ?? ""); r.onerror = () => no(new Error(`${f.name} can't be read.`)); r.readAsDataURL(f); });
+/** puts them in what's being written: the new ticket, the description, or else a comment */
+function add(files: File[]) {
+  const id = reading(), box = newBox.open ? newBody : editing ? $<HTMLTextAreaElement>("edit-body") : comment;
+  const there = () => box === newBody ? newBox.open : box.isConnected && reading() === id;
+  if (!newBox.open && !id) return say("Open a ticket first, or start a new one, and add the picture there.");
+  adding = adding.then(async () => {
+    for (const f of files) try {
+      if (f.size > 10e6) throw new Error(`${f.name} is ${(f.size / 1e6).toFixed(1)} MB; the most for a picture is 10.`);
+      say("Adding the picture…", "", undefined, true);
+      const { path } = await server("/api/picture", { name: f.name, data: await base64(f) }), words = f.name.replace(/\.[^.]*$/, "").replace(/[[\]\\\s]+/g, " ").trim();
+      if (!there()) throw new Error("The picture wasn't added: you had gone on.");
+      const { value, selectionStart: from, selectionEnd: to } = box;
+      // (what's pasted is always called image.png)
+      box.setRangeText(`${from && value[from - 1] !== "\n" ? "\n\n" : ""}![${!words || words === "image" ? "picture" : words}](${path})\n`, from, to, "end");
+      box.dispatchEvent(new Event("input", { bubbles: true })); box.focus();
+      say("");
+    } catch (e: any) { say(e.message); }
+  });
+}
+/** the pictures named in what's being written, small, under it */
+function thumbs(box: HTMLTextAreaElement) {
+  let row = box.nextElementSibling;
+  if (!row?.matches(".thumbs")) box.after(row = el("div", { class: "thumbs" }));
+  const found = [...box.value.matchAll(/!\[([^\]\n]*)\]\(((?:pasted|files)\/[\w./-]+)\)/g)], now = found.map((m) => m[2]).join(" ");
+  if (row.getAttribute("data-of") === now) return;
+  row.setAttribute("data-of", now); row.replaceChildren(...found.map((m) => el("img", { src: `/${m[2]}`, alt: m[1]! })));
+}
+document.addEventListener("input", (e) => { if (e.target instanceof HTMLTextAreaElement) thumbs(e.target); });
+/** the files in a paste or a drop. (A table copied from a spreadsheet brings a picture of itself: then it's the text that's meant) */
+const filesIn = (d: DataTransfer | null) => !d || (d.types.includes("text/plain") && d.types.includes("text/html")) ? [] : [...d.files];
+document.addEventListener("paste", (e) => { const files = filesIn(e.clipboardData); if (files.length && !menuBox.open) { e.preventDefault(); add(files); } });
+document.addEventListener("dragover", (e) => { if (e.dataTransfer?.types.includes("Files")) e.preventDefault(); });
+document.addEventListener("drop", (e) => { if (e.dataTransfer?.types.includes("Files")) { e.preventDefault(); add([...e.dataTransfer.files]); } });
+// (Safari takes the focus from what you're writing when a button is pressed, and the comment's buttons would go with it)
+document.addEventListener("mousedown", (e) => { if ((e.target as Element).closest(".pic")) e.preventDefault(); });
 
 // ---- changing tickets: on the screen at once, then in the file; and ⌘Z takes it back ----
 const undos: { text: string; of: string; run: () => Promise<unknown> }[] = [];
@@ -389,7 +431,7 @@ let fresh = { title: "", body: "", status: "Todo", priority: "None", project: ""
 const newTitle = $<HTMLInputElement>("new-title"), newBody = $<HTMLTextAreaElement>("new-body");
 function newTicket() {
   fresh = JSON.parse(saved("new") || "null") ?? { title: "", body: "", status: view === "Backlog" ? "Backlog" : "Todo", priority: "None", project: project === "-" ? "" : project, labels: [] };
-  newTitle.value = fresh.title; newBody.value = fresh.body;
+  newTitle.value = fresh.title; newBody.value = fresh.body; thumbs(newBody);
   drawNew(); newBox.showModal(); newTitle.focus();
 }
 function drawNew(focus = "") {
@@ -428,6 +470,7 @@ const COMMANDS: Command[] = [
   { name: "Move to project", key: "P", on: some, run: () => { const ids = targets(); chooseProject(one() ? first().project : "-", (project) => set(ids, { project }, project || "no project"), about()); } },
   { name: "Comment", key: "m", on: one, run: async () => { if (!reading()) await openTicket(targets()[0]!); comment.focus(); } },
   { name: "Edit", key: "e", on: one, run: edit },
+  { name: "Add a picture", key: "i", on: () => newBox.open || one(), run: async () => { if (!newBox.open && !reading()) await openTicket(targets()[0]!); chooser.click(); } },
   { name: "Link to another ticket", key: "r", on: one, run: link },
   { name: "Remove a link", key: "", on: () => reading() && open && open.links.length + open.backlinks.length, run: unlink },
   { name: "Select", key: "x", on: listed, run: () => { if (!picked.delete(current)) picked.add(current); drawPicked(); } },
@@ -491,7 +534,7 @@ addEventListener("keydown", (e) => {
 async function server(path: string, q?: object) {
   let r: Response;
   try { r = await fetch(path, q && { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(q) }); } catch { throw new Error("Fuda's server isn't answering. What you wrote is kept here."); }
-  const said = await r.json().catch(() => ({ error: r.status === 413 ? "That's too long to save: the most is 200 KB." : `The server said ${r.status}.` }));
+  const said = await r.json().catch(() => ({ error: `The server said ${r.status}.` }));
   if (!r.ok) throw Object.assign(new Error(said.error), { status: r.status });
   if (said.warnings?.length) say(said.warnings.join(" "));
   return said;

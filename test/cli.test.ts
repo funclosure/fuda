@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import fs from "node:fs";
-import { join } from "node:path";
-import { emptyFolder, run, scratch } from "./scratch.ts";
+import { dirname, join } from "node:path";
+import { emptyFolder, png, run, scratch } from "./scratch.ts";
 
 test("a ticket's life, in the command's own words", async () => {
   const s = scratch();
@@ -207,4 +207,30 @@ test("a title, name or text that's far too long is refused, but a ticket that al
   s.store.import([{ id: "FUN-9", title: "c".repeat(600), status: "Todo", by: "x", created: "2026-12-01T00:00:00Z", updated: "2026-12-01T00:00:00Z" }], "x");
   await s.fuda("move", "9", "done");
   expect((await s.json("show", "9")).status).toBe("Done");
+});
+
+test("pictures: kept beside the ticket in the same change, each under a name of its own, and only real ones", async () => {
+  const s = scratch(), at = (name: string, bytes: Uint8Array) => { const file = join(emptyFolder(), name); fs.mkdirSync(dirname(file), { recursive: true }); fs.writeFileSync(file, bytes); return file; };
+  const lamp = at("The [lamp] 燈.png", png()), other = at("the lamp.PNG", png(1)), jpg = at("photo.png", Buffer.from([0xff, 0xd8, 0xff, 1]));
+  await s.fuda("new", "a", "-b", "Look:", "--picture", lamp);
+  expect(s.store.read("FUN-1").body).toBe("Look:\n\n![The lamp 燈](files/FUN-1/the-lamp.png)");
+  await s.fuda("comment", "1", "", "--picture", other, "--picture", lamp, "--picture", jpg);
+  expect(s.store.read("FUN-1").comments[0]!.body).toBe("![the lamp](files/FUN-1/the-lamp-2.png)\n\n![The lamp 燈](files/FUN-1/the-lamp.png)\n\n![photo](files/FUN-1/photo.jpg)");
+  expect(fs.readFileSync(join(s.home, "files/FUN-1/the-lamp-2.png"))).toEqual(png(1));
+  expect(s.git("show", "--format=%s", "--name-only", "HEAD").split("\n")).toEqual(["FUN-1 comment", "", "files/FUN-1/photo.jpg", "files/FUN-1/the-lamp-2.png", "tickets/FUN-1.md"]);
+  expect(s.git("status", "--porcelain")).toBe("");
+
+  const before = s.git("rev-parse", "HEAD");
+  expect(await s.refused("comment", "1", "x", "--picture", at("page.png", Buffer.from("<svg onload=alert(1)>")))).toContain('"page" isn\'t a picture Fuda can show');
+  expect(await s.refused("new", "b", "--picture", at("big.png", Buffer.concat([png(), Buffer.alloc(10e6)])))).toContain('"big" is 10.0 MB; the most for a picture is 10');
+  expect(await s.refused("comment", "1", "x", "--picture", "/nowhere.png")).toContain("I can't read /nowhere.png");
+  expect(await s.refused("comment", "1", "")).toContain("the comment is empty");
+  expect([s.git("rev-parse", "HEAD"), s.git("status", "--porcelain"), fs.readdirSync(join(s.home, "files"))]).toEqual([before, "", ["FUN-1"]]);
+});
+test("twelve sessions add a different picture of the same name at once: all twelve are kept", async () => {
+  const s = scratch(), dir = emptyFolder(); s.store.create({ title: "a" }, "Robin");
+  await Promise.all(Array.from({ length: 12 }, (_, n) => { fs.mkdirSync(join(dir, `${n}`), { recursive: true }); fs.writeFileSync(join(dir, `${n}/shot.png`), png(n + 1)); return s.fuda("comment", "1", `${n}`, "--picture", join(dir, `${n}/shot.png`)); }));
+  const said = s.store.read("FUN-1").comments.map((c) => /^(\d+)\n\n!\[shot\]\((.+)\)$/.exec(c.body)!);
+  expect(new Set(said.map((m) => m[2])).size).toBe(12);
+  for (const [, n, file] of said) expect(fs.readFileSync(join(s.home, file!))).toEqual(png(Number(n) + 1));
 });

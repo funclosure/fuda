@@ -1,18 +1,20 @@
 // The `fuda` command: reads what was asked, calls the store, prints the answer. Everything it knows how to do is in HELP.
+import fs from "node:fs";
 import { find } from "./find.ts";
+import { wordsFor } from "./pictures.ts";
 import { byId, clean, fold, FudaError, isClosed, oneLine, PRIORITIES, revOf, STATUSES, type Status, type Ticket } from "./ticket.ts";
-import { defaultHome, Store } from "./store.ts";
+import { defaultHome, Store, type Put } from "./store.ts";
 
 const HELP = `fuda: tickets for one person and their agents
 
-  fuda new <title> [-b <text>] [-p <project>] [-s <status>] [--priority <p>] [-l <label>]…
+  fuda new <title> [-b <text>] [-p <project>] [-s <status>] [--priority <p>] [-l <label>]… [--picture <file>]…
   fuda ls [-s <status>]… [-p <project>] [-l <label>]… [--priority <p>] [--by <who>] [--all] [-n <count>]
   fuda search <words> [the same filters]     every word must be there; Done and Canceled too
   fuda show <id>
   fuda edit <id> [-t <title>] [-p <project>] [--priority <p>] [-l <label>]… [--unlabel <label>]…
   fuda edit <id> -b <text> --rev <rev>       a new description; show prints the rev of the one you read
   fuda move <id> <status>
-  fuda comment <id> <text>
+  fuda comment <id> <text> [--picture <file>]…   a PNG, JPEG, GIF or WebP, kept in the tracker and shown under the text
   fuda link <id> <kind> <id> [--remove]      blocks, blocked-by, child-of, parent-of, duplicates, duplicated-by, related
   fuda export > tickets.json                 every ticket, whole
   fuda import <file.json>                    brings them in with their own numbers; safe to run again
@@ -34,13 +36,13 @@ const SWITCHES = ["json", "all", "remove", "help"];
 const FILTERS = ["status", "project", "label", "priority", "by", "count"];
 /** each command: the words it takes, and its flags besides --json and --help */
 const COMMANDS: Record<string, { words: string[]; more?: boolean; flags: string[] }> = {
-  new: { words: ["title"], flags: ["body", "project", "status", "priority", "label", "by"] },
+  new: { words: ["title"], flags: ["body", "project", "status", "priority", "label", "picture", "by"] },
   ls: { words: [], flags: [...FILTERS, "all"] },
   search: { words: ["words"], more: true, flags: FILTERS },
   show: { words: ["id"], flags: [] },
   edit: { words: ["id"], flags: ["title", "body", "rev", "project", "priority", "label", "unlabel", "by"] },
   move: { words: ["id", "status"], flags: ["by"] },
-  comment: { words: ["id", "text"], flags: ["by"] },
+  comment: { words: ["id", "text"], flags: ["picture", "by"] },
   link: { words: ["id", "kind", "id"], flags: ["remove", "by"] },
   export: { words: [], flags: [] },
   import: { words: ["file.json"], flags: ["by"] },
@@ -64,7 +66,7 @@ function read(command: string, args: string[]) {
     if (SWITCHES.includes(flag)) { flags[flag] = ["yes"]; continue; }
     const value = inline ?? args[++i];
     if (value === undefined || (inline === undefined && isFlag(value))) throw new FudaError(`--${flag} needs a value after it`);
-    const many = flag === "label" || flag === "unlabel" || (flag === "status" && command !== "new");
+    const many = ["label", "unlabel", "picture"].includes(flag) || (flag === "status" && command !== "new");
     if (flags[flag] && !many) throw new FudaError(`--${flag} was given twice`);
     (flags[flag] ??= []).push(value);
   }
@@ -186,13 +188,18 @@ async function run(command: string, args: string[]) {
     return print(table([r.ticket])[0]!);
   };
 
+  const pictures = (flags.picture ?? []).map((file) => {
+    try { return { words: wordsFor(file), bytes: fs.readFileSync(file) }; } catch (e: any) { throw new FudaError(`I can't read ${file}: ${e.message}`); }
+  });
+  const illustrated = (body: string, put: Put) => [body, ...pictures.map((p) => `![${p.words}](${put(p.words, p.bytes)})`)].filter(Boolean).join("\n\n");
+
   switch (command) {
     case "new": {
       const body = await text(one("body") ?? ""), { project = "", labels } = named(store, flags);
       const ticket = store.create({
-        title: words[0]!, body: clean(body), project, labels,
+        title: words[0]!, project, labels,
         status: pick(one("status") ?? "Backlog", STATUSES, "status"), priority: pick(one("priority") ?? "None", PRIORITIES, "priority"),
-      }, by);
+      }, by, (t, put) => { t.body = illustrated(clean(body), put); });
       return changed({ ticket, changed: true }, "");
     }
     case "ls": {
@@ -244,8 +251,8 @@ async function run(command: string, args: string[]) {
     }
     case "comment": {
       const id = store.id(words[0]!), body = clean(await text(words[1]!));
-      if (!body) throw new FudaError("the comment is empty");
-      return changed(store.change(id, by, (t) => { t.comments.push({ at: new Date().toISOString(), by, body }); return "comment"; }), "");
+      if (!body && !pictures.length) throw new FudaError("the comment is empty");
+      return changed(store.change(id, by, (t, put) => { t.comments.push({ at: new Date().toISOString(), by, body: illustrated(body, put) }); return "comment"; }), "");
     }
     case "link": {
       const from = store.id(words[0]!), to = store.id(words[2]!);

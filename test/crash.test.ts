@@ -17,6 +17,7 @@ describe("killed in the middle of a change", () => {
     expect(s.store.read("FUN-1").title).toBe(title);             // (the old one whole, or the new one whole)
     await die("new");
     expect(s.store.all().unreadable).toEqual([]);
+    for (const t of s.store.all().tickets) for (const [file] of (t.body + t.comments.map((c) => c.body)).matchAll(/files\/[^)]+/g)) expect(fs.existsSync(join(s.home, file))).toBe(true);     // (no ticket names a picture that isn't there)
 
     const start = performance.now(), next = s.store.create({ title: "next" }, "me");
     expect(performance.now() - start).toBeLessThan(3000);        // (the lock went with the one who held it)

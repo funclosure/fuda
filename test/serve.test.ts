@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { makeGuard, servedNames } from "../src/guard.ts";
 import { render } from "../src/markdown.ts";
 import { serve } from "../src/serve.ts";
-import { run, scratch } from "./scratch.ts";
+import { png, run, scratch } from "./scratch.ts";
 
 const stops: (() => unknown)[] = [];
 afterEach(async () => { for (const stop of stops.splice(0)) await stop(); });
@@ -58,7 +58,7 @@ describe("the server", () => {
     const { at, server } = await page();
     const listening = Bun.spawnSync(["/usr/sbin/lsof", "-nP", `-iTCP:${server.port}`, "-sTCP:LISTEN", "-Fn"]).stdout.toString().split("\n").filter((l) => l.startsWith("n"));
     expect(listening).toEqual([`n127.0.0.1:${server.port}`]);
-    for (const path of ["/", "/app.js", "/style.css", "/icon.svg", "/manifest.json", "/icon-512.png", "/api/tickets", "/api/search?q=a", "/api/ticket/FUN-1", "/api/events", "/files/FUN-1/a.png", "/nowhere"]) {
+    for (const path of ["/", "/app.js", "/style.css", "/icon.svg", "/manifest.json", "/icon-512.png", "/api/tickets", "/api/search?q=a", "/api/ticket/FUN-1", "/api/events", "/files/FUN-1/a.png", "/pasted/0123456789abcdef.png", "/nowhere"]) {
       const r = await fetch(at + path, { headers: { host: "evil.example" } });
       expect([path, r.status]).toEqual([path, 403]);
       expect(r.headers.get("content-security-policy")).toContain("default-src 'none'");
@@ -132,6 +132,33 @@ describe("the server", () => {
     expect(await p.post("/api/comment", { id: "FUN-1", body: "燈".repeat(70_000) })).toMatchObject({ status: 400, error: expect.stringContaining("the most is 200 KB") });
     expect((await fetch(p.at + "/api/comment", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id: "FUN-1", body: "a".repeat(5_000_000) }) })).status).toBe(413);
     expect(commits()).toBe(before);
+  });
+  test("a picture waits outside the tracker, and is kept with the text that names it", async () => {
+    const p = await page(), data = png(7).toString("base64"), commits = () => Number(p.git("rev-list", "--count", "HEAD"));
+    p.store.create({ title: "One" }, "Robin");
+    const before = commits(), { path } = await p.post("/api/picture", { name: "a.png", data });
+    expect(path).toMatch(/^pasted\/[0-9a-f]{16}\.png$/);
+    const seen = await fetch(`${p.at}/${path}`);
+    expect([seen.headers.get("content-type"), seen.headers.get("content-security-policy")?.slice(0, 18), Buffer.from(await seen.arrayBuffer())]).toEqual(["image/png", "default-src 'none'", png(7)]);
+    expect([commits(), fs.existsSync(join(p.home, "files")), p.git("status", "--porcelain")]).toEqual([before, false, ""]);
+
+    await p.post("/api/comment", { id: "FUN-1", body: `See ![the lamp](${path}) and ![](${path}), not https://x.example/${path}` });
+    expect(p.store.read("FUN-1").comments[0]!.body).toBe(`See ![the lamp](files/FUN-1/the-lamp.png) and ![](files/FUN-1/picture.png), not https://x.example/${path}`);
+    expect(await p.post("/api/new", { title: "Two", body: `![new](${path})` })).toMatchObject({ status: 200, ticket: { body: "![new](files/FUN-2/new.png)", html: expect.stringContaining('src="/files/FUN-2/new.png"') } });
+    const { rev } = await p.get("/api/ticket/FUN-2");
+    expect((await p.post("/api/change", { id: "FUN-2", body: `Again ![new](${path})`, rev: "old" })).status).toBe(409);
+    expect((await p.post("/api/change", { id: "FUN-2", body: `Again ![new](${path})`, rev })).ticket.body).toBe("Again ![new](files/FUN-2/new.png)");
+    expect([commits(), p.git("status", "--porcelain")]).toEqual([before + 3, ""]);
+  });
+  test("refuses a file that isn't a picture, one that's too big, and a text whose picture isn't waiting any more", async () => {
+    const p = await page(); p.store.create({ title: "One" }, "Robin");
+    const send = (bytes: Uint8Array, name = "x.png") => p.post("/api/picture", { name, data: Buffer.from(bytes).toString("base64") });
+    for (const fake of ["<svg onload=alert(1)>", "<!DOCTYPE html>", "", "%PDF-1.7", " \x89PNG\r\n\x1a\n"]) expect(await send(Buffer.from(fake, "latin1"))).toMatchObject({ status: 400, error: expect.stringContaining("isn't a picture") });
+    expect(await send(Buffer.concat([png(), Buffer.alloc(10e6)]))).toMatchObject({ status: 400, error: expect.stringContaining("the most for a picture is 10") });
+    expect((await p.post("/api/picture", { name: "x" })).status).toBe(400);
+    expect(await p.post("/api/comment", { id: "FUN-1", body: "![lamp](pasted/0000000000000000.png)" })).toMatchObject({ status: 400, error: expect.stringContaining("“lamp” isn't waiting here any more") });
+    expect(p.store.read("FUN-1").comments).toEqual([]);
+    for (const path of ["/pasted/0000000000000000.png", "/pasted/..%2f..%2fetc%2fpasswd", "/pasted/x.png", "/pasted/"]) expect((await fetch(p.at + path)).status).toBe(404);
   });
   test("says from Linear for what Linear signed with its one account, and leaves the files alone", async () => {
     const p = await page();

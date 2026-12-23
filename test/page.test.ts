@@ -2,7 +2,7 @@
 // Each step waits for what it expects, up to a limit, so a busy Mac only makes it slower.
 import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
 import { serve } from "../src/serve.ts";
-import { scratch } from "./scratch.ts";
+import { png, scratch } from "./scratch.ts";
 
 setDefaultTimeout(60_000);
 const s = scratch();
@@ -150,4 +150,48 @@ test("sent three times on a slow link is still one comment, and one ticket", asy
   await Bun.sleep(900);                          // (time for a second one to land, if there were any)
   slow = 0;
   expect(count()).toBe(2);
+});
+
+/** pastes or drops a file, as the browser hands it over */
+const hand = (how: "paste" | "drop", name: string, type = "image/png", also: string[] = []) => js(`(() => {
+  const d = new DataTransfer(); d.items.add(new File([Uint8Array.from(atob("${png().toString("base64")}"), (c) => c.charCodeAt(0))], ${JSON.stringify(name)}, { type: "${type}" }));
+  for (const t of ${JSON.stringify(also)}) d.setData(t, "a table");
+  const e = new Event("${how}", { bubbles: true, cancelable: true }); Object.defineProperty(e, "${how === "paste" ? "clipboardData" : "dataTransfer"}", { value: d });
+  return !(document.activeElement ?? document.body).dispatchEvent(e);
+})()`);
+const box = (id: string) => js(`document.getElementById("${id}").value`), small = (form: string) => js(`[...document.querySelectorAll("${form} .thumbs img")].filter((i) => i.naturalWidth).length`);
+test("a pasted picture goes into the comment, shows small, and is kept when it's sent; a table stays a table", async () => {
+  await read("FUN-2");
+  await press("m"); await type("#comment", "Look:");
+  expect(await hand("paste", "image.png", "image/png", ["text/plain", "text/html"])).toBe(false);
+  expect(await hand("paste", "image.png")).toBe(true);
+  await until(async () => /^Look:\n\n!\[picture\]\(pasted\/[0-9a-f]{16}\.png\)\n$/.test(await box("comment")), true);
+  await until(() => small("#reply"), 1);
+  await read("FUN-2");                                                         // (it's still there when the page is opened again)
+  await until(() => small("#reply"), 1);
+  await send("#reply");
+  await until(() => file("FUN-2").comments.map((c) => c.body), ["Look:\n\n![picture](files/FUN-2/picture.png)"]);
+  await until(() => js("[...document.querySelectorAll('#said img')].filter((i) => i.naturalWidth).length"), 1);
+  await until(() => small("#reply"), 0);
+});
+test("a dropped picture goes into the new ticket or the description that's being written, and sending waits for it", async () => {
+  slow = 300;
+  await press("c"); await until(() => js("document.getElementById('new').open"), true); await type("#new-title", "With a picture");
+  expect(await hand("drop", "The garden gate.png")).toBe(true); await send("#new form");
+  await until(() => s.store.all().tickets.filter((t) => t.title === "With a picture").map((t) => t.body.replace(t.id, "it")), ["![The garden gate](files/it/the-garden-gate.png)"]);
+  slow = 0;
+  await until(() => js("document.getElementById('new').open"), false);
+  await read("FUN-3"); await press("e"); await editing(true);
+  await hand("drop", "gate.png"); await until(() => small("#text form"), 1);
+  await send("#text form"); await editing(false);
+  expect(file("FUN-3").body).toBe("![gate](files/FUN-3/gate.png)");
+});
+test("a file that isn't a picture is refused in words, and one that comes when you've gone on isn't put elsewhere", async () => {
+  await read("FUN-3"); await press("m");
+  slow = 300; await hand("drop", "late.png"); await js("document.activeElement.blur()"); await press("j", "k", "Escape");
+  await says("#word", "you had gone on"); slow = 0;
+  await read("FUN-3"); expect(await box("comment")).toBe("");
+  await js(`(() => { const d = new DataTransfer(); d.items.add(new File(["%PDF"], "plan.pdf", { type: "application/pdf" })); const e = new Event("drop", { bubbles: true, cancelable: true }); Object.defineProperty(e, "dataTransfer", { value: d }); document.body.dispatchEvent(e); })()`);
+  await says("#word", "isn't a picture");
+  expect(await box("comment")).toBe("");
 });

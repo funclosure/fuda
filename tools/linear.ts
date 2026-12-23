@@ -11,6 +11,7 @@
 // linear/issues.json beside the tickets: it's how the next run knows what changed.
 import fs from "node:fs";
 import { join } from "node:path";
+import { isKind, KINDS, plainName } from "../src/pictures.ts";
 import { check, FudaError, type Comment, type Link, type Ticket } from "../src/ticket.ts";
 import { Store } from "../src/store.ts";
 
@@ -36,10 +37,6 @@ const IMAGE = /<linear-image [^<>]*>(\{.*?\})<\/linear-image>/g;
 
 /** where each picture was saved: its address at Linear (unsigned) → its path from the tracker's folder */
 export type Pictures = Record<string, string>;
-const KINDS: Record<string, { type: string; starts: RegExp }> = {
-  png: { type: "image/png", starts: /^\x89PNG\r\n\x1a\n/ }, jpg: { type: "image/jpeg", starts: /^\xff\xd8\xff/ },
-  gif: { type: "image/gif", starts: /^GIF8[79]a/ }, webp: { type: "image/webp", starts: /^RIFF[^]{4}WEBP/ },
-};
 const AT_MOST = 20e6;         // (all together; more than that is worth a question before it goes into git)
 
 /** downloads the pictures we don't have yet. Only signed links: Linear's own samples have none, and stay links */
@@ -55,9 +52,9 @@ export async function getPictures(issues: any[], have: Pictures, get: (url: stri
         const r = await get(src), type = r.headers.get("content-type")?.split(";")[0], bytes = await r.bytes();
         if (!r.ok) throw new Error(`Linear answered ${r.status}`);
         const end = called.split(".").pop()!.toLowerCase().replace("jpeg", "jpg"), kind = KINDS[end];
-        if (!kind || type !== kind.type || !kind.starts.test(Buffer.from(bytes.subarray(0, 16)).toString("latin1"))) throw new Error(`it isn't the ${end} it says it is (sent as ${type})`);
-        const plainName = called.replace(/\.[^.]*$/, "").normalize("NFKD").replace(/[^A-Za-z0-9_-]+/g, "-").replace(/^-+|-+$/g, "").toLowerCase() || "picture";     // (one case: to a Mac, A.png is a.png)
-        const taken = Object.values(pictures), path = (n: number) => `files/${i.identifier}/${plainName}${n > 1 ? `-${n}` : ""}.${end}`;
+        if (!kind || type !== kind.type || !isKind(end, bytes)) throw new Error(`it isn't the ${end} it says it is (sent as ${type})`);
+        const name = plainName(called.replace(/\.[^.]*$/, ""));
+        const taken = Object.values(pictures), path = (n: number) => `files/${i.identifier}/${name}${n > 1 ? `-${n}` : ""}.${end}`;
         let n = 1; while (taken.includes(path(n))) n++;
         pictures[url] = path(n);
         files[path(n)] = bytes;

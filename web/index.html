@@ -27,6 +27,7 @@
   <symbol id="None" viewBox="0 0 14 14"><path class="bar off" d="M2 7h1.500M6.250 7h1.500M10.500 7H12"/></symbol>
   <symbol id="label" viewBox="0 0 14 14"><path class="ring" d="M1.750 3.250v3.600c0 .400.150.770.430 1.050l4.200 4.200a1.500 1.500 0 0 0 2.120 0l3.600-3.600a1.500 1.500 0 0 0 0-2.120l-4.200-4.200a1.500 1.500 0 0 0-1.050-.430h-3.600a1.500 1.500 0 0 0-1.500 1.500z"/><circle class="full" cx="4.600" cy="4.600" r="1"/></symbol>
   <symbol id="project" viewBox="0 0 14 14"><rect class="ring" x="1.750" y="1.750" width="10.500" height="10.500" rx="2.750"/><path class="ring" d="M4.500 5h5M4.500 7.800h3"/></symbol>
+  <symbol id="picture" viewBox="0 0 14 14"><rect class="ring" x="1.750" y="1.750" width="10.500" height="10.500" rx="2.750"/><circle class="full" cx="5" cy="5" r="1"/><path class="ring" d="M2.500 11l3.250-3.250 1.750 1.750 1.750-1.750 2.500 2.500"/></symbol>
   <symbol id="back" viewBox="0 0 14 14"><path class="ring" d="M8.750 2.750L4.500 7l4.250 4.250"/></symbol>
 </svg>
 
@@ -49,7 +50,7 @@
       <div id="text"></div>
       <aside id="props" aria-label="Properties"></aside>
       <div id="talk"><div id="said"></div>
-        <form id="reply"><textarea id="comment" rows="1" placeholder="Leave a comment" aria-label="Leave a comment"></textarea><button>Comment<kbd>⌘</kbd><kbd>⏎</kbd></button></form></div>
+        <form id="reply"><textarea id="comment" rows="1" placeholder="Leave a comment" aria-label="Leave a comment"></textarea><footer><button type="button" class="pic" data-do="Add a picture" title="Add a picture" aria-label="Add a picture"><svg class="mark"><use href="#picture"/></svg></button><button class="main">Comment<kbd>⌘</kbd><kbd>⏎</kbd></button></footer></form></div>
     </div>
   </section>
 </main>
@@ -58,7 +59,7 @@
   <input id="new-title" placeholder="Title" aria-label="Title" autocomplete="off">
   <textarea id="new-body" rows="4" placeholder="Description, in Markdown" aria-label="Description"></textarea>
   <div id="new-props"></div>
-  <footer><button type="submit" class="main">Create ticket<kbd>⌘</kbd><kbd>⏎</kbd></button></footer>
+  <footer><button type="button" class="pic" data-do="Add a picture" title="Add a picture" aria-label="Add a picture"><svg class="mark"><use href="#picture"/></svg></button><button type="submit" class="main">Create ticket<kbd>⌘</kbd><kbd>⏎</kbd></button></footer>
 </form></dialog>
 <dialog id="menu" aria-label="Menu"><p id="about"></p><input id="ask" role="combobox" aria-expanded="true" aria-controls="choices" aria-autocomplete="list" autocomplete="off" spellcheck="false"><div id="choices" role="listbox"></div></dialog>
 <div id="word" role="status"></div>

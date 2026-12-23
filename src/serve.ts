@@ -1,16 +1,28 @@
 // The page's server: the tickets as JSON, the changes, and a word to every open page when a ticket changes, whoever
 // changed it. It listens on this Mac only; guard.ts decides what it answers.
 import fs from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { find } from "./find.ts";
 import { makeGuard } from "./guard.ts";
 import { render } from "./markdown.ts";
 import { onChange, type OnChange } from "./onchange.ts";
-import { Store, type Unreadable } from "./store.ts";
+import { kindOf, KINDS } from "./pictures.ts";
+import { Store, type Put, type Unreadable } from "./store.ts";
 import { clean, FudaError, LINKS, PRIORITIES, revOf, STATUSES, type Ticket } from "./ticket.ts";
 
 const WEB = join(import.meta.dir, "../web");
-const TYPES: Record<string, string> = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp" };
+/** a picture the page sent waits here, outside the tracker, until the text that names it is saved */
+const PASTED = join(tmpdir(), "fuda-pasted");
+const NAMED = /(?:!\[([^\]\n]*)\]\()?(?<![\w/.-])pasted\/([0-9a-f]{16}\.(?:png|jpg|gif|webp))/g;
+/** the text, with the pictures that were waiting now kept beside its ticket */
+const settle = (body: string, put: Put) => body.replace(NAMED, (_, words: string | undefined, name: string) => {
+  let bytes: Uint8Array;
+  try { bytes = fs.readFileSync(join(PASTED, name)); }
+  catch { throw new FudaError(`The picture “${words || name}” isn't waiting here any more. Take it out of the text, and add it again.`); }
+  const file = put(words || "picture", bytes);
+  return words === undefined ? file : `![${words}](${file}`;
+});
 const HEADERS = {
   "content-security-policy": "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; manifest-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
   "x-content-type-options": "nosniff", "referrer-policy": "no-referrer", "cache-control": "no-store",
@@ -67,8 +79,8 @@ export async function serve(store: Store, o: { port: number; by: string; guard?:
   const text = (v: unknown, what: string) => { if (typeof v !== "string") throw new FudaError(`${what} must be text`); return v; };
 
   const changes: Record<string, (q: any) => Ticket> = {
-    "/api/new": (q) => store.create({ title: q.title, body: clean(text(q.body ?? "", "body")), status: q.status ?? "Backlog", priority: q.priority ?? "None", project: q.project ?? "", labels: q.labels ?? [] }, o.by),
-    "/api/change": (q) => store.change(store.id(String(q.id)), o.by, (t) => {
+    "/api/new": (q) => store.create({ title: q.title, status: q.status ?? "Backlog", priority: q.priority ?? "None", project: q.project ?? "", labels: q.labels ?? [] }, o.by, (t, put) => { t.body = settle(clean(text(q.body ?? "", "body")), put); }),
+    "/api/change": (q) => store.change(store.id(String(q.id)), o.by, (t, put) => {
       const did: string[] = [], was = t.status;
       for (const f of ["title", "status", "priority", "project", "labels"] as const) if (q[f] !== undefined) {
         // (`was`: what the page thinks is there. If something else is, it's a session's work, and the page must ask)
@@ -78,7 +90,7 @@ export async function serve(store: Store, o: { port: number; by: string; guard?:
       if (q.body !== undefined) {
         const body = clean(text(q.body, "body"));
         if (body !== t.body && t.body && q.rev !== revOf(t)) throw new Conflict("The description changed while you were writing.");
-        t.body = body; did.push("body");
+        t.body = settle(body, put); did.push("body");
       }
       return did.join() === "status" ? `${was} → ${q.status}` : `edit: ${did.join(", ")}`;
     }).ticket,
@@ -87,10 +99,10 @@ export async function serve(store: Store, o: { port: number; by: string; guard?:
       t.labels = q.on ? [...t.labels, label] : t.labels.filter((l) => l !== label);
       return `edit: ${q.on ? "label" : "unlabel"} ${label}`;
     }).ticket,
-    "/api/comment": (q) => store.change(store.id(String(q.id)), o.by, (t) => {
+    "/api/comment": (q) => store.change(store.id(String(q.id)), o.by, (t, put) => {
       const body = clean(text(q.body, "comment"));
       if (!body) throw new FudaError("The comment is empty.");
-      t.comments.push({ at: new Date().toISOString(), by: o.by, body });
+      t.comments.push({ at: new Date().toISOString(), by: o.by, body: settle(body, put) });
       return "comment";
     }).ticket,
     "/api/link": (q) => { store.link(store.id(String(q.id)), text(q.kind, "kind"), store.id(String(q.to)), o.by, !!q.remove); return get(q.id); },
@@ -99,10 +111,18 @@ export async function serve(store: Store, o: { port: number; by: string; guard?:
   async function answer(req: Request): Promise<Response> {
     const url = new URL(req.url), path = url.pathname;
     if (req.method === "POST") {
-      const change = changes[path];
-      if (!change) return Response.json({ error: "there's nothing here" }, { status: 404 });
+      const change = changes[path], picture = path === "/api/picture";
+      if (!change && !picture) return Response.json({ error: "there's nothing here" }, { status: 404 });
+      if (!picture && Number(req.headers.get("content-length")) > 2_000_000) return Response.json({ error: "That's too long to save: the most is 200 KB." }, { status: 413 });
       const q = await req.json().catch(() => null);
       if (typeof q !== "object" || q === null) throw new FudaError("send a JSON object");
+      if (!change) {
+        const bytes = Buffer.from(text(q.data, "data"), "base64"), name = `${Bun.SHA256.hash(bytes, "hex").slice(0, 16)}.${kindOf(bytes, text(q.name ?? "picture", "name"))}`;
+        fs.mkdirSync(PASTED, { recursive: true, mode: 0o700 });
+        fs.writeFileSync(join(PASTED, `${name}.tmp`), bytes);
+        fs.renameSync(join(PASTED, `${name}.tmp`), join(PASTED, name));
+        return Response.json({ path: `pasted/${name}` });
+      }
       store.warnings = [];
       const t = change(q);
       look();                                     // (so the answer, and what the pages hear, are never behind)
@@ -120,9 +140,9 @@ export async function serve(store: Store, o: { port: number; by: string; guard?:
       const stream = new ReadableStream<string>({ start(c) { mine = c; open.add(c); c.enqueue(": hello\n\n"); }, cancel() { open.delete(mine); clearInterval(beat); } });
       return new Response(stream as any, { headers: { "content-type": "text/event-stream" } });
     }
-    const file = /^\/files\/([A-Z][A-Z0-9]*-\d+)\/([A-Za-z0-9_-][\w.-]*)$/.exec(path);
-    if (file) {
-      const at = join(store.home, "files", file[1]!, file[2]!), type = TYPES[file[2]!.split(".").pop()!.toLowerCase()];
+    const file = /^\/files\/([A-Z][A-Z0-9]*-\d+)\/([A-Za-z0-9_-][\w.-]*)$/.exec(path), waiting = /^\/pasted\/([0-9a-f]{16}\.[a-z]+)$/.exec(path);
+    if (file || waiting) {
+      const at = file ? join(store.home, "files", file[1]!, file[2]!) : join(PASTED, waiting![1]!), type = KINDS[path.split(".").pop()!.toLowerCase().replace("jpeg", "jpg")]?.type;
       if (fs.lstatSync(at, { throwIfNoEntry: false })?.isFile()) return new Response(Bun.file(at), { headers: type ? { "content-type": type } : { "content-type": "application/octet-stream", "content-disposition": "attachment" } });
     }
     return Response.json({ error: "there's nothing here" }, { status: 404 });
@@ -130,7 +150,7 @@ export async function serve(store: Store, o: { port: number; by: string; guard?:
 
   let guard = o.guard;
   const options = {
-    port: o.port, hostname: "127.0.0.1", idleTimeout: 60, maxRequestBodySize: 2_000_000,
+    port: o.port, hostname: "127.0.0.1", idleTimeout: 60, maxRequestBodySize: 15_000_000,     // (a picture of 10 MB, as the page sends it)
     async fetch(req: Request): Promise<Response> {
       let r = await guard!(req);
       if (!r) try { r = await answer(req); }

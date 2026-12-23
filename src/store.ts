@@ -2,10 +2,13 @@
 import fs from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
+import { kindOf, plainName } from "./pictures.ts";
 import { byId, check, checkLength, format, FudaError, ID, isClosed, LINKS, parse, type Link, type LinkKind, type Ticket } from "./ticket.ts";
 
 export interface Unreadable { file: string; why: string }
 export type NewTicket = Pick<Ticket, "title"> & Partial<Pick<Ticket, "status" | "priority" | "project" | "labels" | "body">>;
+/** keeps a picture beside the ticket being written, in the same change, and gives its path for the text */
+export type Put = (words: string, bytes: Uint8Array) => string;
 
 /** opens the file and takes the kernel's lock on it, or fails at once (macOS); freed when closed or when we die */
 const LOCK = fs.constants.O_RDWR | fs.constants.O_CREAT | fs.constants.O_NONBLOCK | 0x20 /* O_EXLOCK */;
@@ -84,27 +87,32 @@ export class Store {
 
   // ---- writing: under the lock, one commit each ----
 
-  create(n: NewTicket, by: string): Ticket {
+  /** a new ticket; `finish` may still change it once it has its number, so its pictures have a place */
+  create(n: NewTicket, by: string, finish?: (t: Ticket, put: Put) => void): Ticket {
     return this.locked(() => {
       const settings = this.settings();
       const last = Math.max(settings.last, ...this.names().filter((id) => id.startsWith(settings.prefix + "-")).map((id) => Number(id.split("-")[1]) || 0));
       const id = `${settings.prefix}-${last + 1}`, now = new Date().toISOString();
-      const t = check({ id, status: "Backlog", priority: "None", project: "", labels: [], links: [], ...n, by, created: now, updated: now });
+      const draft = { id, status: "Backlog", priority: "None", project: "", labels: [], links: [], body: "", comments: [], ...n, by, created: now, updated: now } satisfies Ticket;
+      const { put, pictures } = this.pictures(id);
+      finish?.(draft, put);
+      const t = check(draft);
       checkLength(t);
       if (isClosed(t.status)) t.closed = now;
       this.commitStrays();
       this.write("fuda.json", settingsText({ ...settings, last: last + 1 }));    // (first, so no crash can repeat a number)
+      const kept = this.keepPictures(pictures);
       this.write(fileOf(id), format(t), t);
-      this.commit(by, `${id} new: ${t.title}`, ["fuda.json", fileOf(id)]);
+      this.commit(by, `${id} new: ${t.title}`, ["fuda.json", fileOf(id), ...kept]);
       return t;
     });
   }
 
   /** changes a ticket as it is at this moment; `edit` changes it in place and says what it did, for the history */
-  change(id: string, by: string, edit: (t: Ticket) => string): { ticket: Ticket; changed: boolean } {
+  change(id: string, by: string, edit: (t: Ticket, put: Put) => string): { ticket: Ticket; changed: boolean } {
     return this.locked(() => {
-      const before = this.read(id), draft = structuredClone(before);
-      const what = edit(draft);
+      const before = this.read(id), draft = structuredClone(before), { put, pictures } = this.pictures(id);
+      const what = edit(draft, put);
       const t = check(draft);
       checkLength(t, before);
       if (Bun.deepEquals(before, t)) return { ticket: before, changed: false };
@@ -112,8 +120,9 @@ export class Store {
       if (t.updated === before.updated) t.updated = now;       // (an import may bring its own dates)
       if (t.status !== before.status && t.closed === before.closed) t.closed = isClosed(t.status) ? now : undefined;
       this.commitStrays();
+      const kept = this.keepPictures(pictures);
       this.write(fileOf(id), format(t), t);
-      this.commit(by, `${id} ${what}`, [fileOf(id)]);
+      this.commit(by, `${id} ${what}`, [fileOf(id), ...kept]);
       return { ticket: t, changed: true };
     });
   }
@@ -180,6 +189,26 @@ export class Store {
   }
 
   // ---- underneath ----
+
+  /** gives a ticket's new pictures their paths: each a name of its own, unless the same picture is there already */
+  private pictures(id: string) {
+    const pictures = new Map<string, Uint8Array>();
+    const put: Put = (words, bytes) => {
+      const kind = kindOf(bytes, words), name = plainName(words);
+      for (let n = 1; ; n++) {
+        const file = `files/${id}/${name}${n > 1 ? `-${n}` : ""}.${kind}`, there = pictures.get(file) ?? (fs.existsSync(this.path(file)) ? fs.readFileSync(this.path(file)) : undefined);
+        if (there && !Buffer.from(there).equals(bytes)) continue;
+        if (!there) pictures.set(file, bytes);
+        return file;
+      }
+    };
+    return { put, pictures };
+  }
+  /** (before the ticket that names them, so it never names one that isn't there) */
+  private keepPictures(pictures: Map<string, Uint8Array>): string[] {
+    for (const [file, bytes] of pictures) { fs.mkdirSync(dirname(this.path(file)), { recursive: true }); this.write(file, bytes); }
+    return [...pictures.keys()];
+  }
 
   private path(file: string) { return join(this.home, file); }
 
