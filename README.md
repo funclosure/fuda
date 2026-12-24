@@ -90,7 +90,7 @@ The page listens on your Mac only. With [Tailscale](https://tailscale.com), `tai
 - **Back it up.** `~/.fuda` is only on your Mac. It's a git repository, so you can push it to a private one.
 - **It runs on macOS only,** because of how it locks its files.
 - **It's made for one person.** With 5,000 tickets, a list takes about 0.2 seconds and a change 0.07.
-- **Coming from Linear?** `tools/linear.ts` brings your tickets in with their numbers, dates, comments and pictures, and changes nothing in Linear. An agent session with access to Linear fetches them; the top of the file says how.
+- **Coming from another tracker?** `fuda import <file.json>` brings tickets in with their own numbers, dates and comments. The file is a list in the shape `fuda export` writes, which an agent can make from what your old tracker exports.
 
 ## Work on it
 
