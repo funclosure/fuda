@@ -52,6 +52,8 @@ Add a line like this to your `CLAUDE.md` or `AGENTS.md`, with the path to your c
 
 > Tickets are in Fuda. Read /path/to/fuda/docs/agents.md before you file or move one.
 
+What you write on a ticket can also go straight to the session that works on it: start the page with `fuda serve --tell "<command>"`, and give it a command that finds your sessions. [What it's asked, and what it answers](docs/tell.md).
+
 ## Keep the page on
 
 This starts it when you log in, and again if it stops:

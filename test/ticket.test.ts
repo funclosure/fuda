@@ -26,6 +26,16 @@ describe("a ticket reads back exactly as it was", () => {
   });
 });
 
+test("whom a comment went to is kept in its heading, whatever the names", () => {
+  for (const by of ["Alex", "書僮 · x", "a → b", 'x · {"to":'] ) for (const why of [undefined, 'it said "no" · {}\u2028## Comment · x', "}"]) {
+    const t = make({ comments: [{ at, by, body: "a", told: { to: 'k "a" · {b}', state: why ? "not sent" : "sent", why } }, { at, by, body: "" }, { at, by, body: '{"to":"x"}' }] });
+    expect(again(t)).toEqual(t);
+    expect(t.comments.map((c) => !!c.told)).toEqual([true, false, false]);
+  }
+  expect(format(make({ comments: [{ at, by: "Alex", body: "Hi", told: { to: "desk", state: "sent" } }] }))).toContain(`\n## Comment · ${at} · Alex · {"to":"desk","state":"sent"}\n\nHi\n`);
+  for (const told of ['{"to":"desk"}', '{"to":"desk","state":"lost"}', '{"to":"desk",}']) expect(() => read(format(make()) + `\n## Comment · ${at} · Alex · ${told}\n`)).toThrow();
+});
+
 test("a file someone wrote by hand is fine without quotes, with Windows line ends", () => {
   const t = read(`---\nid: FUN-1\ntitle: 修燈: now\nstatus: In Progress\nby: Alex\ncreated: ${at}\nupdated: ${at}\n---\nHello\n`.replaceAll("\n", "\r\n"));
   expect(t).toEqual(make({ title: "修燈: now", status: "In Progress", by: "Alex", body: "Hello" }));

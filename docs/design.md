@@ -63,6 +63,7 @@ Who wrote it: `--by`, else `FUDA_BY`, else the Claude session's id, else the Mac
 - **On the same Mac:** the command works on the files directly. No server has to be running.
 - **Where:** `~/.fuda` (or `FUDA_HOME`), its own git repository with no remote. Only `fuda init` makes one, so a wrong path is an error, not an empty tracker.
 - **From another machine:** `ssh <your mac> fuda ls`. The page also goes through `tailscale serve`: the guard asks Tailscale which of its names lead here.
+- **A comment that reaches someone:** with `fuda serve --tell "<command>"`, the comment box says who will get what you write, and `⌘J` changes it. The comment is saved first, then passed on by the command ([tell.md](tell.md)). What became of it is kept in its heading: `## Comment · 2026-12-23T04:05:06.000Z · Alex · {"to":"Robin","state":"sent"}`. Only the page passes comments on, never the command line. If the server stops midway, the comment counts as not sent, and waits for Try again.
 - **Something else that shows tickets,** like a board on a wall: `fuda serve --on-change "<command>" --project Home` runs that command after a ticket of the project changes, whoever changed it, and once when the server starts. The command reads the tickets itself, with `fuda export`; it's told nothing, and must not change one, or it would set itself off. A burst of changes makes one run (after 1 quiet second, or 5 at most), one at a time, stopped after 30 s. If it fails, that's one line in the log, and the next change tries again.
 
 ## Tickets from Linear

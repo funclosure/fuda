@@ -25,4 +25,6 @@ The tickets of the person you work for. `fuda help` is the whole manual; add `--
 
 **Show it.** `fuda comment 12 "After the fix" --picture shot.png` keeps the picture in the tracker, so it's still there when your scratch folder isn't. `new` takes `--picture` too, and both take several. For a video, or a picture that can stay where it is, name its full path (`~/Movies/trip.mp4`): the page shows it there, on any device. So **naming a picture or a video makes it viewable by whoever can open the page.** In a ticket, `files/FUN-12/shot.png` means `~/.fuda/files/FUN-12/shot.png`. A picture stays in the history for good: nothing with a password or a key in it.
 
+**If you're told of a comment on a ticket,** the person wrote it on the page, and it was passed on to you. Answer on the ticket, with `comment`: it shows there as it lands. `show` says which comments were sent, and to whom.
+
 **Take care.** Never edit the files in the tickets' folder, and never post to the page's server: what goes through it is signed as the person. Use the command. To rewrite a description, `show` it first, then `edit 12 -b - --rev <rev>`; if it's refused, someone changed it: read it again. Prefer a comment to a rewrite. There's no delete: `move 12 canceled`, and say why. If a warning says a file can't be read, tell the person and leave the file alone.

@@ -10,7 +10,8 @@ import { HOME, look as lookAt, named } from "./named.ts";
 import { onChange, type OnChange } from "./onchange.ts";
 import { kindOf, KINDS } from "./pictures.ts";
 import { Store, type Put, type Unreadable } from "./store.ts";
-import { clean, FudaError, LINKS, PRIORITIES, revOf, STATUSES, type Ticket } from "./ticket.ts";
+import { teller, type Teller } from "./tell.ts";
+import { clean, FudaError, LINKS, oneLine, PRIORITIES, revOf, STATUSES, type Comment, type Ticket, type Told } from "./ticket.ts";
 
 const WEB = join(import.meta.dir, "../web");
 /** a picture the page sent waits here, outside the tracker, until the text that names it is saved */
@@ -37,8 +38,8 @@ const row = (t: Ticket) => ({
   created: t.created, updated: t.updated, closed: t.closed,
 });
 
-/** `onChange`: a command to run after a ticket changes; of `project` only, if that's given */
-export async function serve(store: Store, o: { port: number; by: string; guard?: ReturnType<typeof makeGuard>; onChange?: string; project?: string; home?: string; times?: Parameters<typeof onChange>[1] }) {
+/** `onChange`: a command to run after a ticket changes; of `project` only, if that's given. `tell`: one that passes comments on */
+export async function serve(store: Store, o: { port: number; by: string; guard?: ReturnType<typeof makeGuard>; onChange?: string; project?: string; home?: string; times?: Parameters<typeof onChange>[1]; tell?: string; limits?: Parameters<typeof teller>[1] }) {
   const built = await Bun.build({ entrypoints: [join(WEB, "app.ts")], target: "browser" });
   const file = (name: string) => fs.readFileSync(join(WEB, name));
   const page: Record<string, [string | Buffer<ArrayBuffer>, string]> = {
@@ -79,11 +80,40 @@ export async function serve(store: Store, o: { port: number; by: string; guard?:
     const f = await lookAt(path, home);
     return "why" in f ? { path, why: f.why } : { path, src: `/named/${t.id}/${n}/${i}`, video: f.type.startsWith("video/") };
   }));
+  // What's written on the page can go to whoever works on the ticket. Only this server passes a comment on, and only one
+  // written here: from the command line anyone can sign as anyone, and sessions would answer each other for ever.
+  const post: Teller | undefined = o.tell ? teller(o.tell, o.limits) : undefined, now = new Map<string, Told>();        // (`now`: what's under way)
+  const toldOf = (id: string, c: Comment): Told | undefined => now.get(`${id}/${c.at}`) ?? (c.told?.state === "sending" ? { to: c.told.to, state: "not sent", why: "Fuda was stopped before it was" } : c.told);
+  /** a ticket as the command gets it: as `show --json`, with who worked on it and where its files are */
+  const known = (t: Ticket) => ({ ...t, rev: revOf(t), backlinks: Store.backlinks(t.id, [...tickets.values()]), people: store.people(t.id).filter((n) => n !== o.by), folder: store.home });
+  async function pass(id: string, c: Comment) {
+    const key = `${id}/${c.at}`, set = (told: Told, extra = {}) => { now.set(key, told); const t = tickets.get(id); if (t) tell({ changed: [row(t)], gone: [], unreadable, ...extra }); };
+    if (now.has(key)) return;
+    set({ to: c.told!.to, state: "sending" });
+    let end: Told | undefined;
+    try {
+      end = await post!.send(c.told!.to, () => ({ id: key, ticket: known(get(id)), comment: { at: c.at, by: c.by, body: c.body } }), set);
+      if (!end) return;
+      const told = end;
+      set(end, end.state === "sent" ? {} : { unsent: id });
+      store.warnings = [];
+      store.change(id, o.by, (t) => { const mine = t.comments.find((x) => x.at === c.at); if (mine) mine.told = told; return `comment ${told.state} to ${told.to}`; });
+      for (const w of store.warnings) console.error(`fuda: ${w}`);
+      now.delete(key);
+      look();
+    } catch (e: any) {
+      // (what became of it isn't in the file then, so it stays in `now`)
+      console.error(`${new Date().toLocaleString("sv")} --tell, ${key}: ${e.message}`);
+      if (!end) set({ to: c.told!.to, state: "not sent", why: e.message }, { unsent: id });
+    }
+  }
+
   const whole = async (t: Ticket) => ({
     ...t, by: who(t.by), rev: revOf(t), backlinks: Store.backlinks(t.id, [...tickets.values()]), html: render(t.body), files: await filesOf(t, 0),
-    comments: await Promise.all(t.comments.map(async (c, i) => ({ at: c.at, by: who(c.by), html: render(c.body), files: await filesOf(t, i + 1) }))),
+    comments: await Promise.all(t.comments.map(async (c, i) => ({ at: c.at, by: who(c.by), told: toldOf(t.id, c), html: render(c.body), files: await filesOf(t, i + 1) }))),
   });
   const get = (id: unknown) => store.read(store.id(String(id)));
+  const nameOf = (to: unknown) => { const name = to === undefined ? "" : oneLine(text(to, "to")); if (name.length > 200) throw new FudaError("That name is too long."); return name; };
   const text = (v: unknown, what: string) => { if (typeof v !== "string") throw new FudaError(`${what} must be text`); return v; };
 
   const changes: Record<string, (q: any) => Ticket> = {
@@ -107,12 +137,26 @@ export async function serve(store: Store, o: { port: number; by: string; guard?:
       t.labels = q.on ? [...t.labels, label] : t.labels.filter((l) => l !== label);
       return `edit: ${q.on ? "label" : "unlabel"} ${label}`;
     }).ticket,
-    "/api/comment": (q) => store.change(store.id(String(q.id)), o.by, (t, put) => {
-      const body = clean(text(q.body, "comment"));
-      if (!body) throw new FudaError("The comment is empty.");
-      t.comments.push({ at: new Date().toISOString(), by: o.by, body: settle(body, put) });
-      return "comment";
-    }).ticket,
+    // (`to`: who gets it; without one it's a note)
+    "/api/comment": (q) => {
+      const to = nameOf(q.to);
+      if (to && !post) throw new FudaError("This page passes no comments on: it was started without --tell.");
+      const { ticket } = store.change(store.id(String(q.id)), o.by, (t, put) => {
+        const body = clean(text(q.body, "comment"));
+        if (!body) throw new FudaError("The comment is empty.");
+        t.comments.push({ at: new Date().toISOString(), by: o.by, body: settle(body, put), ...(to ? { told: { to, state: "sending" } } : {}) });
+        return "comment";
+      });
+      if (to) pass(ticket.id, ticket.comments.at(-1)!);
+      return ticket;
+    },
+    // (once more, for one that wasn't sent; to someone else, if it says so)
+    "/api/tell": (q) => {
+      const t = get(q.id), c = t.comments.find((c) => c.at === q.at && c.by === o.by && c.told), state = c && toldOf(t.id, c)!.state;
+      if (!c || !post) throw new FudaError("That comment isn't one to send.");
+      if (state === "not sent") { const to = nameOf(q.to) || c.told!.to; now.delete(`${t.id}/${c.at}`); pass(t.id, { ...c, told: { to, state: "sending" } }); }
+      return t;
+    },
     "/api/link": (q) => { store.link(store.id(String(q.id)), text(q.kind, "kind"), store.id(String(q.to)), o.by, !!q.remove); return get(q.id); },
   };
 
@@ -138,10 +182,11 @@ export async function serve(store: Store, o: { port: number; by: string; guard?:
     }
     if (page[path]) return new Response(page[path][0], { headers: { "content-type": page[path][1] } });
     if (path === "/api/tickets") {
-      return Response.json({ tickets: [...tickets.values()].map(row), unreadable, by: o.by, statuses: STATUSES, priorities: PRIORITIES, links: [...new Set(Object.entries(LINKS).flat())] });
+      return Response.json({ tickets: [...tickets.values()].map(row), unreadable, by: o.by, tells: !!post, statuses: STATUSES, priorities: PRIORITIES, links: [...new Set(Object.entries(LINKS).flat())] });
     }
     if (path === "/api/search") return Response.json(find([...tickets.values()], url.searchParams.get("q") ?? "").map((h) => ({ id: h.t.id, match: h.match })));
     if (path.startsWith("/api/ticket/")) return Response.json(await whole(get(decodeURIComponent(path.slice(12)))));
+    if (path.startsWith("/api/who/") && post) return Response.json(await post.who(known(get(decodeURIComponent(path.slice(9))))));
     if (path === "/api/events") {
       let mine: ReadableStreamDefaultController<string>;
       const beat = setInterval(() => { try { mine.enqueue(": still here\n\n"); } catch { clearInterval(beat); } }, 20_000);
@@ -179,5 +224,5 @@ export async function serve(store: Store, o: { port: number; by: string; guard?:
   catch (e: any) { watcher.close(); throw e.code === "EADDRINUSE" ? new FudaError(`port ${o.port} is taken: Fuda's page may be open there already. Another one: --port ${o.port + 1}`) : e; }
   guard ??= makeGuard(server.port!);
   if (o.onChange) { after = onChange(o.onChange, o.times); after.changed(); }     // (once now: something may have changed while no server ran)
-  return { url: `http://localhost:${server.port}`, port: server.port, stop() { watcher.close(); clearTimeout(soon); after?.stop(); open.forEach((c) => { try { c.close(); } catch {} }); return server.stop(true); } };
+  return { url: `http://localhost:${server.port}`, port: server.port, stop() { watcher.close(); clearTimeout(soon); after?.stop(); post?.stop(); open.forEach((c) => { try { c.close(); } catch {} }); return server.stop(true); } };
 }

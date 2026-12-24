@@ -9,7 +9,9 @@ export type Status = (typeof STATUSES)[number];
 export type Priority = (typeof PRIORITIES)[number];
 export type LinkKind = keyof typeof LINKS;
 export interface Link { kind: LinkKind; id: string }
-export interface Comment { at: string; by: string; body: string }
+export interface Comment { at: string; by: string; body: string; told?: Told }
+/** what became of a comment that was to go to someone. (Waking is never kept: it's over in a moment) */
+export interface Told { to: string; state: "sending" | "waking" | "sent" | "not sent"; why?: string }
 export interface Ticket {
   id: string;
   title: string;
@@ -61,6 +63,7 @@ export const oneLine = (s: string) => s.toWellFormed().replace(/\s+/g, " ").trim
 export const fold = (s: string) => s.normalize("NFC").toLowerCase();
 
 const isText = (v: unknown): v is string => typeof v === "string";
+const isTold = (v: any) => v === undefined || (typeof v === "object" && v !== null && isText(v.to) && !!oneLine(v.to) && ["sending", "sent", "not sent"].includes(v.state) && (v.why === undefined || isText(v.why)));
 const isDate = (v: unknown) => isText(v) && /^\d{4}-\d\d-\d\dT/.test(v) && !Number.isNaN(Date.parse(v));
 
 /** checks and tidies a ticket from a file or an import; says everything that's wrong with it at once */
@@ -89,14 +92,15 @@ export function check(raw: unknown): Ticket {
   need(isDate(t.updated), "updated must be a date like 2026-12-23T01:02:03Z");
   need(t.closed === undefined || isDate(t.closed), "closed must be a date like 2026-12-23T01:02:03Z, or left out");
   if (need(isText(t.body), "body must be text")) t.body = clean(t.body);
-  if (need(list(t.comments) && t.comments.every((c) => c && isDate(c.at) && isText(c.by) && oneLine(c.by) && isText(c.body)),
-    "comments must be a list of {at, by, body}")) t.comments = t.comments.map((c) => ({ at: c.at, by: oneLine(c.by), body: clean(c.body) }));
+  if (need(list(t.comments) && t.comments.every((c) => c && isDate(c.at) && isText(c.by) && oneLine(c.by) && isText(c.body) && isTold(c.told)),
+    "comments must be a list of {at, by, body}, and told as {to, state, why}")) t.comments = t.comments.map((c) => ({ at: c.at, by: oneLine(c.by), body: clean(c.body),
+    ...(c.told ? { told: { to: oneLine(c.told.to), state: c.told.state, ...(c.told.why ? { why: oneLine(c.told.why) } : {}) } } : {}) }));
 
   if (wrong.length) throw new FudaError(wrong.join("; "));
   return t;
 }
 
-// A comment starts at a line like "## Comment · <when> · <who>". A line of text that looks like one gets a backslash in
+// A comment starts at a line like "## Comment · <when> · <who>", and after that, as JSON, whom it went to, if it did. A line of text that looks like one gets a backslash in
 // front when written and loses it when read (in Markdown it reads the same).
 const escape = (s: string) => s.replace(/^(?=\\*## Comment · )/gm, "\\");
 const unescape = (s: string) => s.replace(/^\\(?=\\*## Comment · )/gm, "");
@@ -108,7 +112,7 @@ export function format(t: Ticket): string {
   const { body, comments, ...fields } = t;
   const parts = [`---\n${Object.entries(fields).filter(([, v]) => v !== undefined).map(([k, v]) => `${k}: ${JSON.stringify(v)}\n`).join("")}---`];
   if (body) parts.push(escape(body));
-  for (const c of comments) parts.push(`## Comment · ${c.at} · ${c.by}`, ...(c.body ? [escape(c.body)] : []));
+  for (const c of comments) parts.push(`## Comment · ${c.at} · ${c.by}${c.told ? ` · ${JSON.stringify(c.told)}` : ""}`, ...(c.body ? [escape(c.body)] : []));
   return parts.join("\n\n") + "\n";
 }
 
@@ -137,9 +141,10 @@ export function parse(bytes: Uint8Array): Ticket {
   const [body, ...rest] = text.slice(end + 5).split(/^## Comment · /m);
   raw.body = unescape(body!);
   raw.comments = rest.map((part) => {
-    const [, at, by, said] = /^(\S+) · (.+)\n?([^]*)$/.exec(part) ?? [];
-    if (!at) throw new FudaError(`I can't read this comment's heading: ${part.split("\n")[0]}`);
-    return { at, by, body: unescape(said!) };
+    // (the last {"to": on the line: inside the JSON its quotes are escaped)
+    const [, at, sent, told, by = sent, said] = /^(\S+) · (?:(.+) · (\{"to":.*\})|(.+))(?:\n([^]*))?$/.exec(part) ?? [], wrong = `I can't read this comment's heading: ${part.split("\n")[0]}`;
+    if (!at) throw new FudaError(wrong);
+    try { return { at, by, body: unescape(said ?? ""), ...(told ? { told: JSON.parse(told) } : {}) }; } catch { throw new FudaError(wrong); }
   });
   return check(raw);
 }

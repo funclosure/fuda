@@ -20,6 +20,7 @@ const HELP = `fuda: tickets for one person and their agents
   fuda import <file.json>                    brings them in with their own numbers; safe to run again
   fuda serve [--port 5290]                   the page, at http://localhost:5290, on this Mac only
              [--on-change <command> [-p <project>]]  and runs that command after tickets (of that project) change
+             [--tell <command>]              and passes comments from the page on, by that command: docs/tell.md
   fuda init --prefix FUN                     starts an empty tracker, once
 
 <id>       12 or FUN-12
@@ -46,7 +47,7 @@ const COMMANDS: Record<string, { words: string[]; more?: boolean; flags: string[
   link: { words: ["id", "kind", "id"], flags: ["remove", "by"] },
   export: { words: [], flags: [] },
   import: { words: ["file.json"], flags: ["by"] },
-  serve: { words: [], flags: ["port", "by", "on-change", "project"] },
+  serve: { words: [], flags: ["port", "by", "on-change", "project", "tell"] },
   init: { words: [], flags: ["prefix"] },
 };
 
@@ -160,7 +161,7 @@ function whole(t: Ticket, tickets: Ticket[]): string {
     ...Object.entries(others).map(([k, v]) => `${k}: ${typeof v === "string" ? v : JSON.stringify(v)}`),
   ];
   if (t.body) out.push("", t.body);
-  for (const c of t.comments) out.push("", `--- ${c.by}, ${when(c.at)}`, c.body);
+  for (const c of t.comments) out.push("", `--- ${c.by}, ${when(c.at)}${c.told ? c.told.state === "sent" ? `, sent to ${c.told.to}` : `, not sent to ${c.told.to}` : ""}`, c.body);
   return out.join("\n");
 }
 
@@ -267,7 +268,7 @@ async function run(command: string, args: string[]) {
       const onChange = one("on-change"), project = one("project");
       if (project && !onChange) throw new FudaError("--project goes with --on-change: which tickets it's for");
       const { serve } = await import("./serve.ts");
-      const server = await serve(store, { port, by, onChange, project });
+      const server = await serve(store, { port, by, onChange, project, tell: one("tell") });
       for (const signal of ["SIGTERM", "SIGINT"] as const) process.on(signal, () => { server.stop(); process.exit(0); });     // (a command under way ends with it)
       return print(`Fuda is at ${server.url}`);
     }

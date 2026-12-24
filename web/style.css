@@ -115,11 +115,17 @@ h1, #text > form input { margin: 0 0 16px; font-size: 24px; line-height: 1.300; 
 .said { margin-bottom: 24px; }
 .said > p { margin: 0 0 2px; color: var(--faint); font-size: 13px; }
 .said > p b { margin-right: 8px; color: var(--ink); font-weight: 500; }
+.said > .unsent { margin: 4px 0 0; color: var(--red); }
+.unsent button { margin-left: 8px; color: var(--blue); font-weight: 500; }
 #reply { padding: 12px; border: 1px solid var(--line); border-radius: 8px; }
 #reply:focus-within { border-color: var(--faint); }
 #reply textarea { max-height: 50vh; }
 #reply footer { display: none; justify-content: flex-end; gap: 8px; margin-top: 10px; }
 #reply:focus-within footer, #reply.full footer { display: flex; }
+#goes { display: flex; align-items: center; gap: 8px; min-height: 28px; margin: 0 auto 0 -6px; padding: 0 6px; border-radius: 6px; color: var(--soft); font-size: 13px; line-height: 1.300; text-align: left; overflow-wrap: anywhere; }
+#goes[hidden] { display: none; }
+#goes:hover { background: var(--hover); }
+#goes b { color: var(--ink); font-weight: 500; }
 .main, .plain { height: 28px; padding: 0 12px; border-radius: 6px; font-size: 13px; font-weight: 500; }
 .main { background: var(--ink); color: var(--bg); }
 .main kbd, .plain kbd { margin-left: 8px; }
@@ -227,7 +233,8 @@ dialog[open] { animation: in var(--t); }
   .row.now, #list:focus .row.now { background: none; }
   .row:active, #list:focus .row:active { background: var(--on); }
   .page { display: block; padding: 20px 16px 96px; font-size: 16px; }
-  .item .keys, #props .keys { display: none; }
+  .item .keys, #props .keys, #goes .keys { display: none; }
+  #goes { min-height: 40px; font-size: 15px; }
   #ticket header [data-do=Back] { height: 44px; padding: 0 14px 0 7px; }
   .md:empty::before { content: "No description."; }
   #place { font-size: 13px; }

@@ -85,6 +85,12 @@ export class Store {
     return tickets.flatMap((t) => t.links.filter((l) => l.id === id).map((l) => ({ kind: LINKS[l.kind], id: t.id })));
   }
 
+  /** who has changed this ticket, the latest first, by the history. (Each commit's words start with its ticket) */
+  people(id: string): string[] {
+    try { return [...new Set(this.git("fuda", "log", "--format=%an", `--grep=^${id} `).split("\n").filter(Boolean))]; }
+    catch { return []; }                          // (the ticket matters more than its history)
+  }
+
   // ---- writing: under the lock, one commit each ----
 
   /** a new ticket; `finish` may still change it once it has its number, so its pictures have a place */

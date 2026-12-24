@@ -3,7 +3,9 @@
 export {};
 
 interface Row { id: string; title: string; status: string; priority: string; project: string; labels: string[]; created: string; updated: string; closed?: string }
-interface Whole extends Row { by: string; body: string; rev: string; html: string; files: Named[]; links: Link[]; backlinks: Link[]; comments: { at: string; by: string; html: string; files: Named[] }[] }
+interface Whole extends Row { by: string; body: string; rev: string; html: string; files: Named[]; links: Link[]; backlinks: Link[]; comments: { at: string; by: string; html: string; files: Named[]; told?: Told }[] }
+/** who a comment went to, and what became of it */
+interface Told { to: string; state: "sending" | "waking" | "sent" | "not sent"; why?: string }
 /** a picture or a video on the Mac that a text names by its path: where to ask for it, or why it can't be shown */
 interface Named { path: string; src?: string; video?: boolean; why?: string }
 interface Link { kind: string; id: string }
@@ -193,9 +195,9 @@ async function show(id: string) {
   $("crumb").textContent = t.project ? `${t.project} › ${id}` : id;
   if (!editing) lay($("text"), drawText(t));
   $("props").replaceChildren(...drawProps(t));
-  lay($("said"), t.comments.map((c, i) => keep(`said ${i}`, [id, c], () => el("div", { class: "said" }, el("p", {}, el("b", {}, c.by), when(c.at)), markdown(c.html, c.files)))));
+  lay($("said"), t.comments.map((c, i) => keep(`said ${i}`, [id, c], () => el("div", { class: "said" }, el("p", {}, el("b", {}, c.by), when(c.at), ...sentTo(c.told)), markdown(c.html, c.files), ...unsent(c)))));
   if (same) page.querySelectorAll("details").forEach((d, i) => { d.open = unfolded[i] ?? false; });
-  else { page.scrollTop = 0; comment.value = saved(`comment ${id}`); thumbs(comment); $("reply").classList.toggle("full", !!comment.value); }
+  else { page.scrollTop = 0; comment.value = saved(`comment ${id}`); thumbs(comment); $("reply").classList.toggle("full", !!comment.value); drawGoes(); if (comment.value || document.activeElement === comment) askWho(); }
 }
 function drawText(t: Whole) {
   const links = [...t.links, ...t.backlinks];
@@ -311,11 +313,50 @@ async function edit() {
 function stopEditing() { editing = ""; }
 function leaveEdit() { const id = editing; stopEditing(); open = null; page.focus({ preventScroll: true }); if (id) show(id); }
 
+// ---- who gets a comment, and what became of it (only if the server was started with --tell) ----
+let tells = false;
+/** who'd get one on this ticket (to: null is nobody), who else could, and why nobody can. `chosen`: by the person, so it stays */
+let goes: { id: string; to: string | null; others: string[]; why?: string; chosen?: boolean } | null = null, finding: Promise<unknown> = Promise.resolve();
+const goesNow = () => goes?.id === reading() ? goes : null;
+function askWho() {
+  const id = reading();
+  if (!tells || !id || goesNow()?.chosen) return;
+  finding = server(`/api/who/${id}`).catch((e) => ({ to: null, others: [], why: e.message })).then((said) => { if (reading() === id && !goesNow()?.chosen) { goes = { id, ...said }; drawGoes(); } });
+}
+function drawGoes() {
+  const g = goesNow();
+  $("goes").hidden = !tells;
+  $("goes").replaceChildren(el("span", {}, ...(!g ? ["Goes to…"] : g.to ? ["Goes to ", el("b", {}, g.to)] : [g.why ? `Just a note: ${g.why}` : "Just a note"])), caps("⌘j"));
+}
+async function chooseGoes() {
+  comment.focus(); await finding;
+  const g = goesNow(), id = reading();
+  if (!g) return;
+  const to = (to: string | null) => { goes = { id, to, others: able(g).filter((n) => n !== to), chosen: true }; drawGoes(); comment.focus(); };
+  menu("Who gets it?", (q) => matching([...able(g).map((n) => ({ label: n, on: n === g.to, run: () => to(n) })), { label: "Just a note", on: !g.to, run: () => to(null) }], q), about());
+}
+const able = (g: { to: string | null; others: string[] }) => [...(g.to ? [g.to] : []), ...g.others];
+comment.onfocus = askWho;
+const sentTo = (t?: Told) => !t || t.state === "not sent" ? [] : [` · ${{ sending: "Sending to", waking: "Waking", sent: "Sent to" }[t.state]} ${t.to}${t.state === "sent" ? "" : "…"}`];
+function unsent(c: Whole["comments"][number]) {
+  if (c.told?.state !== "not sent") return [];
+  const b = el("button", {}, "Try again"), other = el("button", {}, "Send to…");
+  b.onclick = () => again(c.at); other.onclick = () => sendOther(c.at);
+  return [el("p", { class: "unsent" }, `Not sent to ${c.told.to} yet: ${c.told.why}.`, ...(tells ? [b, other] : []))];
+}
+const again = (at: string, to?: string) => { const id = reading(); return server("/api/tell", { id, at, to }).then(() => show(id), (e) => say(e.message)); };
+async function sendOther(at: string) {
+  try { const g = await server(`/api/who/${reading()}`); menu("Send it to…", (q) => matching(able(g).map((n) => ({ label: n, run: () => again(at, n) })), q), about()); } catch (e: any) { say(e.message); }
+}
+const lastUnsent = () => open?.comments.findLast((c) => c.told?.state === "not sent")?.at;
+
 comment.oninput = () => { save(`comment ${reading()}`, comment.value); $("reply").classList.toggle("full", !!comment.value); };
 onSend($("reply"), async () => {
   const id = reading(), text = comment.value;
   if (!text.trim()) return;
-  await server("/api/comment", { id, body: text });
+  if (tells && !goesNow()) await finding;
+  const to = tells ? goesNow()?.to : null;
+  await server("/api/comment", { id, body: text, ...(to ? { to } : {}) });
   save(`comment ${id}`, "");
   if (reading() === id) { comment.value = ""; thumbs(comment); $("reply").classList.remove("full"); page.focus({ preventScroll: true }); await show(id); page.scrollTop = page.scrollHeight; }
 });
@@ -360,7 +401,7 @@ document.addEventListener("paste", (e) => { const files = filesIn(e.clipboardDat
 document.addEventListener("dragover", (e) => { if (e.dataTransfer?.types.includes("Files")) e.preventDefault(); });
 document.addEventListener("drop", (e) => { if (e.dataTransfer?.types.includes("Files")) { e.preventDefault(); add([...e.dataTransfer.files]); } });
 // (Safari takes the focus from what you're writing when a button is pressed, and the comment's buttons would go with it)
-document.addEventListener("mousedown", (e) => { if ((e.target as Element).closest(".pic")) e.preventDefault(); });
+document.addEventListener("mousedown", (e) => { if ((e.target as Element).closest(".pic, #goes")) e.preventDefault(); });
 
 // ---- changing tickets: on the screen at once, then in the file; and ⌘Z takes it back ----
 const undos: { text: string; of: string; run: () => Promise<unknown> }[] = [];
@@ -508,6 +549,9 @@ const COMMANDS: Command[] = [
   { name: "Change labels", key: "l", on: some, run: () => { const ids = targets(); chooseLabels((l) => ids.every((id) => rows.get(id)!.labels.includes(l)), (l, on) => label(ids, l, on), about()); } },
   { name: "Move to project", key: "P", on: some, run: () => { const ids = targets(); chooseProject(one() ? first().project : "-", (project) => set(ids, { project }, project || "no project"), about()); } },
   { name: "Comment", key: "m", on: one, run: async () => { if (!reading()) await openTicket(targets()[0]!); comment.focus(); } },
+  { name: "Choose who gets the comment", key: "⌘j", on: () => tells && reading() && !editing, run: chooseGoes },
+  { name: "Try sending the comment again", key: "", on: () => tells && reading() && lastUnsent(), run: () => again(lastUnsent()!) },
+  { name: "Send the comment to someone else", key: "", on: () => tells && reading() && lastUnsent(), run: () => sendOther(lastUnsent()!) },
   { name: "Edit", key: "e", on: one, run: edit },
   { name: "Add a picture", key: "i", on: () => newBox.open || one(), run: async () => { if (!newBox.open && !reading()) await openTicket(targets()[0]!); chooser.click(); } },
   { name: "View pictures and videos", key: "v", on: () => reading() && media().length, run: () => enlarge(0) },
@@ -559,7 +603,7 @@ addEventListener("keydown", (e) => {
   }
   if (e.metaKey && e.key === "Enter") { const form = on?.closest("form"); if (form) { e.preventDefault(); form.requestSubmit(); } return; }
   if (newBox.open) return;
-  if (writing && !(e.metaKey && e.key === "k")) {
+  if (writing && !(e.metaKey && (e.key === "k" || (e.key === "j" && on === comment)))) {
     if (e.key === "Escape") { e.preventDefault(); if (editing) leaveEdit(); else page.focus({ preventScroll: true }); }
     return;
   }
@@ -600,7 +644,7 @@ async function load() {
   const all = await server("/api/tickets"), had = new Map(rows);
   rows.clear();
   for (const r of all.tickets as Row[]) { const h = had.get(r.id); rows.set(r.id, h && h.updated > r.updated ? h : r); }      // (a change can overtake the list)
-  broken = all.unreadable;
+  broken = all.unreadable; tells = all.tells;
 }
 let lost = false;
 function listen() {
@@ -608,7 +652,7 @@ function listen() {
   // (the list again, now that it's listening: what changed before this moment, nobody told this page)
   events.onopen = async () => { try { await load(); if (lost) say(""); lost = false; draw(); if (reading()) show(reading()); } catch {} };
   events.onmessage = (e) => {
-    const { changed, gone, unreadable } = JSON.parse(e.data) as { changed: Row[]; gone: string[]; unreadable: typeof broken };
+    const { changed, gone, unreadable, unsent } = JSON.parse(e.data) as { changed: Row[]; gone: string[]; unreadable: typeof broken; unsent?: string };
     const id = reading() || current, was = rows.get(id);
     for (const r of changed) rows.set(r.id, r);
     for (const id of gone) rows.delete(id);
@@ -616,6 +660,7 @@ function listen() {
     const now = rows.get(id);
     if (was && now && kept?.id !== id && (was.status !== now.status || was.priority !== now.priority || was.project !== now.project)) kept = was;
     draw();
+    if (unsent && unsent !== reading()) say(`Your comment on ${unsent} isn't sent yet.`, "Open", () => openTicket(unsent), true);
     if (reading()) show(reading());                 // (its links may have changed, even when it hasn't)
   };
   events.onerror = () => {

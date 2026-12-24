@@ -237,3 +237,46 @@ test("one that goes, or that this browser can't play, says so with its path", as
   const play = () => js("(() => { document.querySelectorAll('#text video').forEach((v) => { v.muted = true; v.play().catch(() => {}); }); return 0; })()");
   await until(async () => { await play(); return note(); }, ["This browser can't play ~/odd.mp4.", "~/goes.mp4 isn't there any more."]);
 });
+
+const label = () => js("document.querySelector('#goes').hidden ? 'hidden' : document.querySelector('#goes span').textContent"), said = () => js("[...document.querySelectorAll('.said:last-child > p')].map((e) => e.textContent.replace(/(Alex)\\w+/, '$1'))");
+test("without --tell, nothing is said of who gets a comment", async () => {
+  await read("FUN-1"); await press("m");
+  expect(await label()).toBe("hidden");
+});
+test("the comment box says who will get it, ⌘J changes that, and the comment says what became of it", async () => {
+  const dir = emptyFolder(), put = (name: string) => fs.writeFileSync(join(dir, name), ""), sent = () => fs.readFileSync(join(dir, "asked"), "utf8").trim().split("\n").map((l) => JSON.parse(l)).filter((q) => q.do === "send").map((q) => [q.to, q.comment.body]);
+  fs.mkdirSync(dir);
+  const plain = server, telling = await serve(s.store, { port: 0, by: "Alex", home: folder, tell: `'${process.execPath}' '${join(import.meta.dir, "teller.ts")}' '${dir}'` });
+  server = telling;
+  try {
+    await read("FUN-1"); await press("m"); await until(label, "Goes to desk");
+    await type("#comment", "wake up"); await press("⌘Enter");
+    await until(said, ["Alex · Waking desk…"]);
+    put("awake"); await until(said, ["Alex · Sent to desk"]);
+
+    await press("m"); await type("#comment", "refuse"); await press("⌘j");
+    await until(() => js("[...document.querySelectorAll('.item')].map((e) => e.textContent)"), ["desk✓", "hall", "fuda", "Just a note"]);
+    const choose = (n: number) => js(`document.querySelectorAll(".item")[${n}].click()`);                  // (this WebKit gives no Enter to a text field)
+    await choose(1); await until(label, "Goes to hall");
+    await until(() => js("document.activeElement.id"), "comment"); await until(label, "Goes to hall");
+    await press("⌘Enter");
+    await until(said, ["Alex", "Not sent to hall yet: desk didn't wake up.Try againSend to…"]);
+    await js("document.querySelector('.unsent button').click()"); await until(() => sent().length, 3); await until(said, ["Alex", "Not sent to hall yet: desk didn't wake up.Try againSend to…"]);
+    put("mended"); await js("document.querySelector('.unsent button + button').click()"); await until(() => js("document.querySelectorAll('.item').length"), 3); await choose(2);
+    await until(said, ["Alex · Sent to fuda"]);
+
+    await press("m"); await type("#comment", "for me"); await press("⌘j"); await until(() => js("document.querySelector('#menu').open"), true);
+    await view.type("note"); await until(() => js("document.querySelectorAll('.item').length"), 1); await choose(0); await until(label, "Just a note");
+    await press("⌘Enter"); await until(said, ["Alex"]);
+    expect(sent()).toEqual([["desk", "wake up"], ["hall", "refuse"], ["hall", "refuse"], ["fuda", "refuse"]]);
+
+    fs.rmSync(join(dir, "mended")); fs.rmSync(join(dir, "awake"));
+    await read("FUN-2"); await press("m"); await until(label, "Goes to desk");
+    await type("#comment", "wake, then refuse"); await press("⌘Enter"); await until(said, ["Alex · Waking desk…"]);
+    await press("Escape"); await until(() => js("location.hash"), "");
+    put("awake"); await says("#word", "Your comment on FUN-2 isn't sent yet.");
+    await js("document.querySelector('#word button').click()"); await until(said, ["Alex", "Not sent to desk yet: desk didn't wake up.Try againSend to…"]);
+
+    put("who-fails"); await read("FUN-3"); await press("m"); await until(label, "Just a note: The room isn't open.");
+  } finally { server = plain; await telling.stop(); }
+});
