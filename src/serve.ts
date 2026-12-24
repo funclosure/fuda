@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { find } from "./find.ts";
 import { makeGuard } from "./guard.ts";
 import { render } from "./markdown.ts";
+import { HOME, look as lookAt, named } from "./named.ts";
 import { onChange, type OnChange } from "./onchange.ts";
 import { kindOf, KINDS } from "./pictures.ts";
 import { Store, type Put, type Unreadable } from "./store.ts";
@@ -24,7 +25,7 @@ const settle = (body: string, put: Put) => body.replace(NAMED, (_, words: string
   return words === undefined ? file : `![${words}](${file}`;
 });
 const HEADERS = {
-  "content-security-policy": "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; manifest-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+  "content-security-policy": "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; media-src 'self'; manifest-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
   "x-content-type-options": "nosniff", "referrer-policy": "no-referrer", "cache-control": "no-store",
 };
 
@@ -37,7 +38,7 @@ const row = (t: Ticket) => ({
 });
 
 /** `onChange`: a command to run after a ticket changes; of `project` only, if that's given */
-export async function serve(store: Store, o: { port: number; by: string; guard?: ReturnType<typeof makeGuard>; onChange?: string; project?: string; times?: Parameters<typeof onChange>[1] }) {
+export async function serve(store: Store, o: { port: number; by: string; guard?: ReturnType<typeof makeGuard>; onChange?: string; project?: string; home?: string; times?: Parameters<typeof onChange>[1] }) {
   const built = await Bun.build({ entrypoints: [join(WEB, "app.ts")], target: "browser" });
   const file = (name: string) => fs.readFileSync(join(WEB, name));
   const page: Record<string, [string | Buffer<ArrayBuffer>, string]> = {
@@ -49,6 +50,7 @@ export async function serve(store: Store, o: { port: number; by: string; guard?:
   };
   for (const size of [180, 192, 512]) page[`/icon-${size}.png`] = [file(`icon-${size}.png`), "image/png"];
 
+  const home = o.home ?? HOME;
   let tickets = new Map<string, Ticket>(), unreadable: Unreadable[] = [];
   const open = new Set<ReadableStreamDefaultController<string>>();
   const tell = (what: object) => open.forEach((c) => { try { c.enqueue(`data: ${JSON.stringify(what)}\n\n`); } catch { open.delete(c); } });
@@ -72,8 +74,14 @@ export async function serve(store: Store, o: { port: number; by: string; guard?:
 
   /** who to show. Linear signed every session's work with its one account, so what that account wrote is only "from Linear" */
   const who = (by: string) => [...tickets.values()].some((t) => t.linear && t.by === by) ? "from Linear" : by;
-  const whole = (t: Ticket) => ({
-    ...t, by: who(t.by), rev: revOf(t), backlinks: Store.backlinks(t.id, [...tickets.values()]), html: render(t.body), comments: t.comments.map((c) => ({ at: c.at, by: who(c.by), html: render(c.body) })),
+  /** the files a text names, for the page: where to ask for each, or why it can't be shown. `n`: 0 is the description, 1 the first comment */
+  const filesOf = (t: Ticket, n: number) => Promise.all(named(n ? t.comments[n - 1]!.body : t.body, home).map(async (path, i) => {
+    const f = await lookAt(path, home);
+    return "why" in f ? { path, why: f.why } : { path, src: `/named/${t.id}/${n}/${i}`, video: f.type.startsWith("video/") };
+  }));
+  const whole = async (t: Ticket) => ({
+    ...t, by: who(t.by), rev: revOf(t), backlinks: Store.backlinks(t.id, [...tickets.values()]), html: render(t.body), files: await filesOf(t, 0),
+    comments: await Promise.all(t.comments.map(async (c, i) => ({ at: c.at, by: who(c.by), html: render(c.body), files: await filesOf(t, i + 1) }))),
   });
   const get = (id: unknown) => store.read(store.id(String(id)));
   const text = (v: unknown, what: string) => { if (typeof v !== "string") throw new FudaError(`${what} must be text`); return v; };
@@ -126,14 +134,14 @@ export async function serve(store: Store, o: { port: number; by: string; guard?:
       store.warnings = [];
       const t = change(q);
       look();                                     // (so the answer, and what the pages hear, are never behind)
-      return Response.json({ ticket: whole(t), row: row(t), warnings: store.warnings });
+      return Response.json({ ticket: await whole(t), row: row(t), warnings: store.warnings });
     }
     if (page[path]) return new Response(page[path][0], { headers: { "content-type": page[path][1] } });
     if (path === "/api/tickets") {
       return Response.json({ tickets: [...tickets.values()].map(row), unreadable, by: o.by, statuses: STATUSES, priorities: PRIORITIES, links: [...new Set(Object.entries(LINKS).flat())] });
     }
     if (path === "/api/search") return Response.json(find([...tickets.values()], url.searchParams.get("q") ?? "").map((h) => ({ id: h.t.id, match: h.match })));
-    if (path.startsWith("/api/ticket/")) return Response.json(whole(get(decodeURIComponent(path.slice(12)))));
+    if (path.startsWith("/api/ticket/")) return Response.json(await whole(get(decodeURIComponent(path.slice(12)))));
     if (path === "/api/events") {
       let mine: ReadableStreamDefaultController<string>;
       const beat = setInterval(() => { try { mine.enqueue(": still here\n\n"); } catch { clearInterval(beat); } }, 20_000);
@@ -144,6 +152,13 @@ export async function serve(store: Store, o: { port: number; by: string; guard?:
     if (file || waiting) {
       const at = file ? join(store.home, "files", file[1]!, file[2]!) : join(PASTED, waiting![1]!), type = KINDS[path.split(".").pop()!.toLowerCase().replace("jpeg", "jpg")]?.type;
       if (fs.lstatSync(at, { throwIfNoEntry: false })?.isFile()) return new Response(Bun.file(at), { headers: type ? { "content-type": type } : { "content-type": "application/octet-stream", "content-disposition": "attachment" } });
+    }
+    const place = /^\/named\/([A-Z][A-Z0-9]*-\d+)\/(\d{1,5})\/(\d{1,5})$/.exec(path);
+    if (place) {
+      const t = get(place[1]), n = Number(place[2]), at = named((n ? t.comments[n - 1]?.body : t.body) ?? "", home)[Number(place[3])];
+      const f = at ? await lookAt(at, home) : { why: "isn't named there" };
+      if ("file" in f) return new Response(Bun.file(f.file), { headers: { "content-type": f.type, "accept-ranges": "bytes" } });        // (Bun answers byte ranges itself)
+      return Response.json({ error: `${at ?? "It"} ${f.why}.` }, { status: 404 });
     }
     return Response.json({ error: "there's nothing here" }, { status: 404 });
   }

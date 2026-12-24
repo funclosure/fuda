@@ -151,6 +151,17 @@ kbd + kbd { margin-left: 1px !important; }
 .md pre code { padding: 0; background: none; overflow-wrap: normal; }
 .md blockquote { padding-left: 16px; color: var(--soft); }
 .md img { display: block; max-width: 100%; max-height: 70vh; margin: 8px 0; border: 1px solid var(--line); border-radius: 6px; }
+.md img { cursor: zoom-in; }
+/* the files it names. (One height, known before they load, so nothing moves when they do) */
+.shown { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 16px; }
+.shown img { height: 200px; margin: 0; object-fit: scale-down; }
+.shown video { width: min(100%, 426px); aspect-ratio: 16 / 9; border: 1px solid var(--line); border-radius: 6px; background: #000; }
+.md .note { margin: 0; color: var(--soft); font-size: 13px; overflow-wrap: anywhere; }
+#view { width: fit-content; max-width: none; margin: auto; border: 0; outline: 0; border-radius: 6px; background: none; box-shadow: none; cursor: zoom-out; }
+#view::backdrop { background: rgb(0 0 0 / .850); }
+#view img, #view video { display: block; max-width: calc(100vw - 32px); max-height: calc(100dvh - 32px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); }
+#view video { width: calc(100vw - 32px); }
+#view .note { padding: 24px; color: #ddd; }
 .md table { display: block; overflow-x: auto; border-collapse: collapse; font-size: 13px; overflow-wrap: normal; }
 .md th, .md td { padding: 6px 14px 6px 0; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
 .md hr { height: 1px; margin: 20px 0; border: 0; background: var(--line); }

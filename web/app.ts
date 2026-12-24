@@ -3,7 +3,9 @@
 export {};
 
 interface Row { id: string; title: string; status: string; priority: string; project: string; labels: string[]; created: string; updated: string; closed?: string }
-interface Whole extends Row { by: string; body: string; rev: string; html: string; links: Link[]; backlinks: Link[]; comments: { at: string; by: string; html: string }[] }
+interface Whole extends Row { by: string; body: string; rev: string; html: string; files: Named[]; links: Link[]; backlinks: Link[]; comments: { at: string; by: string; html: string; files: Named[] }[] }
+/** a picture or a video on the Mac that a text names by its path: where to ask for it, or why it can't be shown */
+interface Named { path: string; src?: string; video?: boolean; why?: string }
 interface Link { kind: string; id: string }
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -80,6 +82,12 @@ function keep(key: string, of: unknown, make: () => HTMLElement) {
   made.set(key, { e, of: now });
   return e;
 }
+/** puts these in it, in this order. What's there already isn't touched, so a video in it plays on */
+function lay(into: HTMLElement, wanted: HTMLElement[]) {
+  let at = into.firstChild;
+  for (const e of wanted) if (e === at) at = at.nextSibling; else into.insertBefore(e, at);
+  while (at) { const next = at.nextSibling; at.remove(); at = next; }
+}
 const drawRow = (r: Row) => el("a", { class: "row", id: r.id, href: `#${r.id}`, role: "option", tabindex: "-1" },
   mark(r.priority), el("span", { class: "no" }, r.id), mark(r.status), el("b", {}, r.title),
   el("span", { class: "lb" }, r.labels.join(", ")), el("span", { class: "pj" }, r.project), when(r.closed ?? r.updated));
@@ -94,9 +102,7 @@ function draw() {
     for (const r of group) { wanted.push(keep(r.id, r, () => drawRow(r))); shown.push(r.id); }
   }
   if (!shown.length) wanted.push(el("p", { class: "none" }, view === "Active" ? "Nothing active here." : view === "Backlog" ? "The backlog is empty." : "Nothing closed yet."));
-  let at = list.firstChild;
-  for (const e of wanted) if (e === at) at = at.nextSibling; else list.insertBefore(e, at);
-  while (at) { const next = at.nextSibling; (at as Element).remove(); at = next; }
+  lay(list, wanted);
 
   for (const id of picked) if (!shown.includes(id)) picked.delete(id);
   if (shown.includes(current)) { point(current, false); if (before !== undefined) list.scrollTop += $(current).getBoundingClientRect().top - before; }
@@ -182,17 +188,18 @@ async function show(id: string) {
   if (mine !== asked || reading() !== id || JSON.stringify(t) === JSON.stringify(open)) return;
   const same = open?.id === id, unfolded = [...page.querySelectorAll("details")].map((d) => d.open);
   open = t;
+  if (!same) for (const key of made.keys()) if (/^(text|said) /.test(key)) made.delete(key);
   document.title = `${id} ${t.title}`;
   $("crumb").textContent = t.project ? `${t.project} › ${id}` : id;
-  if (!editing) $("text").replaceChildren(...drawText(t));
+  if (!editing) lay($("text"), drawText(t));
   $("props").replaceChildren(...drawProps(t));
-  $("said").replaceChildren(...t.comments.map((c) => el("div", { class: "said" }, el("p", {}, el("b", {}, c.by), when(c.at)), markdown(c.html))));
+  lay($("said"), t.comments.map((c, i) => keep(`said ${i}`, [id, c], () => el("div", { class: "said" }, el("p", {}, el("b", {}, c.by), when(c.at)), markdown(c.html, c.files)))));
   if (same) page.querySelectorAll("details").forEach((d, i) => { d.open = unfolded[i] ?? false; });
   else { page.scrollTop = 0; comment.value = saved(`comment ${id}`); thumbs(comment); $("reply").classList.toggle("full", !!comment.value); }
 }
 function drawText(t: Whole) {
   const links = [...t.links, ...t.backlinks];
-  return [el("h1", {}, t.title), markdown(t.html),
+  return [el("h1", {}, t.title), keep("text ", [t.id, t.html, t.files], () => markdown(t.html, t.files)),
     ...(links.length ? [el("ul", { class: "links" }, ...links.map((l) => {
       const r = rows.get(l.id);
       return el("li", {}, el("span", {}, l.kind.replace("-", " ")), ...(r ? [mark(r.status)] : []), el("a", { href: `#${l.id}` }, `${l.id}  ${r?.title ?? ""}`));
@@ -210,18 +217,50 @@ const drawProps = (t: Whole) => [...PROPS.map(([name, key, of]) => {
   return el("button", { "data-do": name, title: name, ...(some ? {} : { class: "empty" }) }, m, el("span", {}, text), caps(key));
 }), el("p", {}, t.by === "from Linear" ? "From Linear" : `By ${t.by}`, el("br"), "Created ", when(t.created), el("br"), t.closed ? "Closed " : "Changed ", when(t.closed ?? t.updated))];
 
-/** what the server made of the Markdown (safe: src/markdown.ts), with the tickets it names as links */
-function markdown(html: string) {
+/** what the server made of the Markdown (safe: src/markdown.ts), with the files it names shown, and the tickets as links */
+function markdown(html: string, files: Named[]) {
   const e = el("div", { class: "md" }), found: Text[] = [];
   e.innerHTML = html;
   const texts = document.createTreeWalker(e, NodeFilter.SHOW_TEXT);
-  while (texts.nextNode()) if (!texts.currentNode.parentElement!.closest("a, pre, code")) found.push(texts.currentNode as Text);
-  for (const t of found) {
+  while (texts.nextNode()) found.push(texts.currentNode as Text);
+  const under = new Map<Element, HTMLElement>();
+  for (const f of files) {
+    const at = [...e.querySelectorAll<HTMLElement>("[data-file]")].find((x) => [x.dataset.file, unescaped(x.dataset.file!)].includes(f.path)) ?? found.find((t) => t.data.includes(f.path))?.parentElement;
+    const block = at?.closest("li, td, th, p, h1, h2, h3, h4, h5, h6, summary") ?? e;
+    if (!under.has(block)) { const row = el("div", { class: "shown" }); under.set(block, row); if (block === e || block.matches("li, td, th")) block.append(row); else block.after(row); }
+    under.get(block)!.append(f.why ? el("p", { class: "note" }, `${f.path} ${f.why}.`) : f.video ? el("video", { src: f.src!, title: f.path, controls: "", preload: "none" }) : el("img", { src: f.src!, title: f.path, alt: f.path, loading: "lazy" }));
+  }
+  for (const t of found.filter((t) => !t.parentElement!.closest("a, pre, code"))) {
     const parts = t.data.split(/\b([A-Z][A-Z0-9]*-[1-9]\d*)\b/);
     if (parts.some((p, i) => i % 2 && rows.has(p))) t.replaceWith(...parts.map((p, i) => i % 2 && rows.has(p) ? el("a", { href: `#${p}`, title: rows.get(p)!.title }, p) : p));
   }
   return e;
 }
+
+const unescaped = (s: string) => { try { return decodeURI(s); } catch { return s; } };
+
+// ---- a picture or a video, large ----
+const viewBox = $<HTMLDialogElement>("view"), media = () => [...page.querySelectorAll<HTMLImageElement | HTMLVideoElement>(".md img, .md video")];
+let large = 0;
+function enlarge(n: number) {
+  const from = media()[n];
+  if (!from) return;
+  const big = from.cloneNode() as typeof from;
+  if (from instanceof HTMLVideoElement && big instanceof HTMLVideoElement) { from.pause(); big.currentTime = from.currentTime; big.autoplay = true; }
+  large = n;
+  viewBox.replaceChildren(big);
+  if (!viewBox.open) viewBox.showModal();
+}
+viewBox.onclick = (e) => { if (!(e.target instanceof HTMLVideoElement)) viewBox.close(); };
+viewBox.addEventListener("close", () => viewBox.replaceChildren());
+/** one that can't be shown after all: in words, with its path. (A video whose picture this browser can't play has a sound, but no width) */
+async function sorry(e: Event) {
+  const m = e.target;
+  if (!(m instanceof HTMLImageElement || m instanceof HTMLVideoElement) || !m.closest(".md, #view") || (e.type !== "error" && !(m instanceof HTMLVideoElement && !m.videoWidth))) return;
+  const r = await fetch(m.src, { headers: { range: "bytes=0-0" } }).catch(() => null);
+  if (r) m.replaceWith(el("p", { class: "note" }, r.ok ? `This browser can't ${m instanceof HTMLVideoElement ? "play" : "show"} ${m.title || (m as HTMLImageElement).alt}.` : (await r.json()).error));
+}
+document.addEventListener("error", sorry, true); document.addEventListener("loadedmetadata", sorry, true);
 
 // ---- writing in a ticket ----
 /** what a form does when it's sent: once, however often it's asked, and nothing can be typed into it meanwhile */
@@ -395,8 +434,8 @@ function take(c = choices[at]) {
 ask.oninput = () => fill();
 $("choices").onpointermove = (e) => { const i = [...$("choices").children].indexOf((e.target as Element).closest(".item")!); if (i >= 0 && i !== at && (e.movementX || e.movementY)) aim(i, false); };
 $("choices").onclick = (e) => { const i = [...$("choices").children].indexOf((e.target as Element).closest(".item")!); if (i >= 0) take(choices[i]); };
-for (const box of [menuBox, newBox]) {
-  box.onclick = (e) => { if (e.target === box) box.close(); };
+for (const box of [menuBox, newBox, viewBox]) {
+  if (box !== viewBox) box.onclick = (e) => { if (e.target === box) box.close(); };
   box.addEventListener("close", () => { if (document.activeElement === document.body) (reading() ? page : list).focus({ preventScroll: true }); });
 }
 
@@ -471,6 +510,7 @@ const COMMANDS: Command[] = [
   { name: "Comment", key: "m", on: one, run: async () => { if (!reading()) await openTicket(targets()[0]!); comment.focus(); } },
   { name: "Edit", key: "e", on: one, run: edit },
   { name: "Add a picture", key: "i", on: () => newBox.open || one(), run: async () => { if (!newBox.open && !reading()) await openTicket(targets()[0]!); chooser.click(); } },
+  { name: "View pictures and videos", key: "v", on: () => reading() && media().length, run: () => enlarge(0) },
   { name: "Link to another ticket", key: "r", on: one, run: link },
   { name: "Remove a link", key: "", on: () => reading() && open && open.links.length + open.backlinks.length, run: unlink },
   { name: "Select", key: "x", on: listed, run: () => { if (!picked.delete(current)) picked.add(current); drawPicked(); } },
@@ -495,6 +535,7 @@ document.onclick = (e) => {
   const at = e.target as Element, name = at.closest<HTMLElement>("[data-do]")?.dataset.do, to = at.closest<HTMLElement>("[data-project]")?.dataset.project, row = at.closest(".row");
   if (name) run(COMMANDS.find((c) => c.name === name));
   else if (to !== undefined) go({ project: to });
+  else if (at.matches(".md img") && !at.closest("a")) enlarge(media().indexOf(at as HTMLImageElement));
   else if (row && !e.metaKey && !e.shiftKey) { e.preventDefault(); openTicket(row.id); }
 };
 list.onpointermove = (e) => { const id = (e.target as Element).closest(".row")?.id; if (id && id !== current && e.pointerType === "mouse" && (e.movementX || e.movementY)) point(id, false); };
@@ -509,6 +550,12 @@ addEventListener("keydown", (e) => {
     else if (e.key === "Enter") take(); else if (quick) take(quick);
     else if (e.metaKey && e.key === "k") menuBox.close(); else return;
     return e.preventDefault();
+  }
+  if (viewBox.open) {
+    // (in a video, the arrows are its own)
+    const by = e.key === "j" || (e.key === "ArrowRight" && !viewBox.querySelector("video")) ? 1 : e.key === "k" || (e.key === "ArrowLeft" && !viewBox.querySelector("video")) ? -1 : 0;
+    if (by) { e.preventDefault(); enlarge(large + by); }
+    return;
   }
   if (e.metaKey && e.key === "Enter") { const form = on?.closest("form"); if (form) { e.preventDefault(); form.requestSubmit(); } return; }
   if (newBox.open) return;

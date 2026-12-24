@@ -37,7 +37,7 @@ fuda comment 1 "Found it: the wire."
 fuda serve                                        # the page, at http://localhost:5290
 ```
 
-`fuda help` is the whole manual. On the page, `⌘K` lists everything you can do, with its key. The ones to start with: `J` `K` to move, `Enter` to open, `C` for a new ticket, `S` for its status, `/` to search, `⌘Z` to undo. Paste or drop a picture while you write, and it's kept with the ticket.
+`fuda help` is the whole manual. On the page, `⌘K` lists everything you can do, with its key. The ones to start with: `J` `K` to move, `Enter` to open, `C` for a new ticket, `S` for its status, `/` to search, `⌘Z` to undo. Paste or drop a picture while you write, and it's kept with the ticket. `V` shows a ticket's pictures large.
 
 <p align="center">
   <picture>
@@ -79,7 +79,7 @@ After you update Fuda, restart it: `launchctl kickstart -k gui/$(id -u)/local.fu
 
 ## From your phone
 
-The page listens on your Mac only. With [Tailscale](https://tailscale.com), `tailscale serve --bg 5290` opens it to your own devices, and Fuda sees that by itself. On an iPhone, Share, then Add to Home Screen, makes it an app there too.
+The page listens on your Mac only. With [Tailscale](https://tailscale.com), `tailscale serve --bg 5290` opens it to your own devices, and Fuda sees that by itself. A picture or a video on your Mac that a ticket names by its path, like `~/Movies/trip.mp4`, shows in the page there too. So naming one makes it viewable by whoever can open your page. On an iPhone, Share, then Add to Home Screen, makes it an app there too.
 
 **There's no login.** Whoever can reach the page can read and change your tickets, under your name. So keep it to a tailnet that's only yours, and never use `tailscale funnel`, which opens it to everyone.
 

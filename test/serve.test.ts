@@ -3,16 +3,18 @@ import fs from "node:fs";
 import { join } from "node:path";
 import { makeGuard, servedNames } from "../src/guard.ts";
 import { render } from "../src/markdown.ts";
+import { look, named } from "../src/named.ts";
 import { serve } from "../src/serve.ts";
-import { png, run, scratch } from "./scratch.ts";
+import { emptyFolder, png, run, scratch } from "./scratch.ts";
 
 const stops: (() => unknown)[] = [];
 afterEach(async () => { for (const stop of stops.splice(0)) await stop(); });
 async function page() {
-  const s = scratch(), server = await serve(s.store, { port: 0, by: "Alex" });
+  const s = scratch(), folder = emptyFolder(); fs.mkdirSync(folder);          // (the person's home folder)
+  const server = await serve(s.store, { port: 0, by: "Alex", home: folder });
   stops.push(() => server.stop());
   const at = `http://127.0.0.1:${server.port}`;
-  return { ...s, server, at,
+  return { ...s, server, at, folder,
     get: async (path: string) => (await fetch(at + path)).json(),
     post: async (path: string, body: object, headers = {}) => {
       const r = await fetch(at + path, { method: "POST", body: JSON.stringify(body), headers: { "content-type": "application/json", ...headers } });
@@ -58,7 +60,7 @@ describe("the server", () => {
     const { at, server } = await page();
     const listening = Bun.spawnSync(["/usr/sbin/lsof", "-nP", `-iTCP:${server.port}`, "-sTCP:LISTEN", "-Fn"]).stdout.toString().split("\n").filter((l) => l.startsWith("n"));
     expect(listening).toEqual([`n127.0.0.1:${server.port}`]);
-    for (const path of ["/", "/app.js", "/style.css", "/icon.svg", "/manifest.json", "/icon-512.png", "/api/tickets", "/api/search?q=a", "/api/ticket/FUN-1", "/api/events", "/files/FUN-1/a.png", "/pasted/0123456789abcdef.png", "/nowhere"]) {
+    for (const path of ["/", "/app.js", "/style.css", "/icon.svg", "/manifest.json", "/icon-512.png", "/api/tickets", "/api/search?q=a", "/api/ticket/FUN-1", "/api/events", "/files/FUN-1/a.png", "/pasted/0123456789abcdef.png", "/named/FUN-1/0/0", "/nowhere"]) {
       const r = await fetch(at + path, { headers: { host: "evil.example" } });
       expect([path, r.status]).toEqual([path, 403]);
       expect(r.headers.get("content-security-policy")).toContain("default-src 'none'");
@@ -68,7 +70,7 @@ describe("the server", () => {
     const { at } = await page(), html = await (await fetch(at)).text(), linked = (rel: string) => new RegExp(`<link rel="${rel}" href="([^"]+)">`).exec(html)![1]!;
     const r = await fetch(at + linked("manifest")), app: any = await r.json();
     expect(r.headers.get("content-type")).toBe("application/manifest+json");
-    expect(r.headers.get("content-security-policy")).toBe("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; manifest-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'");
+    expect(r.headers.get("content-security-policy")).toBe("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; media-src 'self'; manifest-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'");
     expect(app).toMatchObject({ name: "Fuda", start_url: "/", display: "standalone" });
     for (const [src, sizes] of [[linked("apple-touch-icon"), "180x180"], ...app.icons.map((i: any) => [i.src, i.sizes])]) {
       const icon = await fetch(at + src), png = Buffer.from(await icon.arrayBuffer());
@@ -179,6 +181,58 @@ describe("the server", () => {
     expect(await got("/files/FUN-1/a.png")).toEqual([200, "image/png", null]);
     for (const f of ["b.html", "c.svg"]) expect(await got(`/files/FUN-1/${f}`)).toEqual([200, "application/octet-stream", "attachment"]);
     for (const f of ["/files/FUN-1/d.png", "/files/FUN-1/..%2f..%2ffuda.json", "/files/../fuda.json", "/files/FUN-1/.git", "/fuda.json", "/tickets/FUN-1.md"]) expect((await got(f))[0]).toBe(404);
+  });
+});
+
+describe("the pictures and videos a ticket names by path", () => {
+  const CLIP = fs.readFileSync(join(import.meta.dir, "clip.mp4"));
+  test("are found however a ticket writes them, each once, and nothing else is", () => {
+    const H = "/people/robin", of = (text: string) => named(text, H);
+    expect(of(`**To look at:** \`~/Movies/trip.mp4\` on the Mac. See (\`${H}/a/b.png\`), "~/c.JPG", *~/d.webm*, 圖片「~/圖/e.png」 and ~/f_g-1.2.gif. Then \`~/f_g-1.2.gif\` again`))
+      .toEqual(["~/Movies/trip.mp4", `${H}/a/b.png`, "~/c.JPG", "~/d.webm", "~/圖/e.png", "~/f_g-1.2.gif"]);
+    expect(of("`~/My Movies/the trip.mov` ![x](~/a%20b.png) [y](<~/c d.mp4>) ![z](~/e.png \"title\")")).toEqual(["~/My Movies/the trip.mov", "~/a b.png", "~/c d.mp4", "~/e.png"]);
+    for (const none of ["https://x.example/~/a.png", "https://x.example/people/robin/a.png", "files/FUN-1/a.png", "/api/a.png", "/people/max/a.png", "/people/robina/a.png", "/tmp/a.png", "~max/a.png", "a~/b.png", "~/a.png.bak", "~/a.png/b", "~/.ssh/id_ed25519", "~/notes.md", "```\nopen ~/a.png\n```", "~~~\n~/a.mp4\n~~~"])
+      expect([none, of(none)]).toEqual([none, []]);
+  });
+  test("are handed out only if they're real ones, by how they start, and really in the home folder", async () => {
+    const home = emptyFolder(), out = emptyFolder(), put = (name: string, bytes: string | Uint8Array, to = home) => { fs.mkdirSync(to, { recursive: true }); fs.writeFileSync(join(to, name), bytes); }, box = (brand: string) => Buffer.from(`\0\0\0\x1cftyp${brand}\0\0\0\x01`, "latin1");
+    const say = async (name: string) => { const r = await look(`~/${name}`, home); return "why" in r ? r.why : r.type; };
+    put("a.png", png()); put("clip.mp4", CLIP); put("really a clip.png", CLIP); put("phone.mov", box("qt  ")); put("w.webm", "\x1a\x45\xdf\xa3....webm");
+    fs.writeFileSync(join(home, "w.webm"), Buffer.from("\x1a\x45\xdf\xa3\x9fB\x82\x84webm", "latin1"));
+    expect(await Promise.all(["a.png", "clip.mp4", "really a clip.png", "phone.mov", "w.webm"].map(say))).toEqual(["image/png", "video/mp4", "video/mp4", "video/quicktime", "video/webm"]);
+    put("key.png", "a secret, in plain words"); put("page.mp4", "<!DOCTYPE html><script>"); put("draw.png", "<svg onload=alert(1)>"); put("photo.mp4", box("heic")); put("song.mp4", box("M4A ")); put("empty.png", "");
+    for (const no of ["key.png", "page.mp4", "draw.png", "photo.mp4", "song.mp4", "empty.png"]) expect([no, await say(no)]).toEqual([no, "isn't a picture or a video that Fuda can show"]);
+    put("secret.png", png(), out); put("secret.png", png(), `${home}-too`);
+    fs.symlinkSync(join(out, "secret.png"), join(home, "link.png")); fs.symlinkSync(out, join(home, "folder")); fs.symlinkSync(join(home, "a.png"), join(home, "inside.png")); fs.mkdirSync(join(home, "dir.png")); fs.symlinkSync(join(home, "loop.png"), join(home, "loop.png"));
+    for (const no of ["link.png", "folder/secret.png", "../" + out.split("/").pop() + "/secret.png", "../" + home.split("/").pop() + "-too/secret.png"]) expect([no, await say(no)]).toEqual([no, "is really outside the home folder, so it isn't shown"]);
+    expect([await say("inside.png"), await say("dir.png"), await say("gone.png"), await say("loop.png")]).toEqual(["image/png", "isn't a file", "isn't there any more", "can't be read"]);
+  });
+  test("come by ticket and place, in any piece that's asked for, and only while the ticket names them", async () => {
+    const p = await page(), get = (path: string, headers = {}) => fetch(p.at + path, { headers });
+    fs.writeFileSync(join(p.folder, "clip.mp4"), CLIP); fs.writeFileSync(join(p.folder, "a.png"), png());
+    p.store.create({ title: "One", body: "See `~/clip.mp4` and `~/gone.png`." }, "Robin");
+    await p.post("/api/comment", { id: "FUN-1", body: "![now](~/a.png)" });
+    const t = await p.get("/api/ticket/FUN-1");
+    expect(t.files).toEqual([{ path: "~/clip.mp4", src: "/named/FUN-1/0/0", video: true }, { path: "~/gone.png", why: "isn't there any more" }]);
+    expect(t.comments[0]).toMatchObject({ files: [{ path: "~/a.png", src: "/named/FUN-1/1/0", video: false }], html: '<p><span data-file="~/a.png">now</span></p>\n' });
+
+    const whole = await get("/named/FUN-1/0/0");
+    expect([whole.status, whole.headers.get("content-type"), whole.headers.get("accept-ranges"), whole.headers.get("x-content-type-options")]).toEqual([200, "video/mp4", "bytes", "nosniff"]);
+    expect(Buffer.from(await whole.arrayBuffer())).toEqual(CLIP);
+    const n = CLIP.length;
+    for (const [range, from, to] of [["bytes=0-1", 0, 1], ["bytes=100-", 100, n - 1], ["bytes=-50", n - 50, n - 1], [`bytes=${n - 5}-${n + 99}`, n - 5, n - 1]] as const) {
+      const r = await get("/named/FUN-1/0/0", { range });
+      expect([range, r.status, r.headers.get("content-range"), r.headers.get("content-type")]).toEqual([range, 206, `bytes ${from}-${to}/${n}`, "video/mp4"]);
+      expect(Buffer.from(await r.arrayBuffer())).toEqual(CLIP.subarray(from, to + 1));
+    }
+    expect((await get("/named/FUN-1/0/0", { range: `bytes=${n}-` })).status).toBe(416);
+
+    expect(await (await get("/named/FUN-1/0/1")).json()).toEqual({ error: "~/gone.png isn't there any more." });
+    for (const none of ["/named/FUN-1/0/2", "/named/FUN-1/2/0", "/named/FUN-1/0/-1", "/named/FUN-1/0", "/named/FUN-1/0/~%2fa.png", "/named/~/a.png", "/named/FUN-1/0/0/../../../../a.png"]) expect([none, (await get(none)).status]).toEqual([none, 404]);
+    expect((await get("/named/FUN-1/0/0", { "sec-fetch-site": "cross-site" })).status).toBe(403);
+    p.store.change("FUN-1", "Robin", (t) => { t.body = "Nothing to see."; return "edit"; });
+    expect((await get("/named/FUN-1/0/0")).status).toBe(404);
+    expect([fs.existsSync(join(p.home, "files")), p.git("status", "--porcelain")]).toEqual([false, ""]);        // (nothing was copied into the tracker)
   });
 });
 

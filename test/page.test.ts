@@ -1,11 +1,13 @@
 // The page itself, in the WebKit that comes with macOS: real keys, and then what the files say.
 // Each step waits for what it expects, up to a limit, so a busy Mac only makes it slower.
 import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
+import fs from "node:fs";
+import { join } from "node:path";
 import { serve } from "../src/serve.ts";
-import { png, scratch } from "./scratch.ts";
+import { emptyFolder, png, scratch } from "./scratch.ts";
 
 setDefaultTimeout(60_000);
-const s = scratch();
+const s = scratch(), folder = emptyFolder(), asked: string[] = [];             // (the person's home folder, and which of its files were asked for)
 let server: Awaited<ReturnType<typeof serve>>, view: any, slow = 0, late = 0, deaf = false;       // (a slow link, one that starts to hear late, and one that hears of no changes)
 const js = (x: string) => view.evaluate(x);
 const press = async (...keys: string[]) => { for (const k of keys) await view.press(k.replace("⌘", ""), { modifiers: k.startsWith("⌘") ? ["Meta"] : [] }); };
@@ -29,7 +31,9 @@ beforeAll(async () => {
   s.store.create({ title: "One", status: "In Review", project: "Home", body: "See FUN-2.\n\n<img src=x onerror=\"window.bad=1\">" }, "Robin");
   s.store.create({ title: "Two", status: "Todo", project: "Home" }, "Robin");
   s.store.create({ title: "Three", status: "Backlog", project: "Shop" }, "Robin");
-  server = await serve(s.store, { port: 0, by: "Alex", guard: async (r) => {
+  fs.mkdirSync(folder);
+  server = await serve(s.store, { port: 0, by: "Alex", home: folder, guard: async (r) => {
+    if (r.url.includes("/named/")) asked.push(new URL(r.url).pathname);
     if (slow && r.method === "POST") await Bun.sleep(slow);
     if (late && r.url.endsWith("/api/events")) await Bun.sleep(late);
     return deaf && r.url.endsWith("/api/events") ? new Response(null, { status: 503 }) : null;
@@ -194,4 +198,42 @@ test("a file that isn't a picture is refused in words, and one that comes when y
   await js(`(() => { const d = new DataTransfer(); d.items.add(new File(["%PDF"], "plan.pdf", { type: "application/pdf" })); const e = new Event("drop", { bubbles: true, cancelable: true }); Object.defineProperty(e, "dataTransfer", { value: d }); document.body.dispatchEvent(e); })()`);
   await says("#word", "isn't a picture");
   expect(await box("comment")).toBe("");
+});
+
+const shown = (what: string) => js(`document.querySelectorAll("#ticket .shown ${what}").length`), note = () => js("[...document.querySelectorAll('#ticket .shown .note')].map((e) => e.textContent)");
+test("a video a ticket names has a player: nothing is asked for before Play, it seeks, and plays on while a session comments", async () => {
+  fs.copyFileSync(join(import.meta.dir, "clip.mp4"), join(folder, "clip.mp4")); fs.writeFileSync(join(folder, "a.png"), png());
+  rex("FUN-2", { body: "To look at: `~/clip.mp4` here, and ~/gone.mov.\n\n- `~/a.png`", comments: [] });
+  asked.length = 0;
+  await read("FUN-2");
+  await until(async () => [await shown("video"), await js("document.querySelector('#text .shown img')?.naturalWidth"), await note()], [1, 1, ["~/gone.mov isn't there any more."]]);
+  expect(await js("[...document.querySelectorAll('#text .shown')].map((e) => e.parentElement.tagName)")).toEqual(["DIV", "LI"]);
+  await Bun.sleep(300);
+  expect(asked.filter((a) => a !== "/named/FUN-2/0/2")).toEqual([]);
+  await js("(() => { const v = document.querySelector('#text video'); v.muted = true; v.loop = true; v.play().catch(() => {}); return 0; })()");
+  await until(() => js("document.querySelector('#text video').currentTime > 0.1"), true);
+  await js("(() => { const v = document.querySelector('#text video'); window.jumped = 0; v.addEventListener('seeked', () => window.jumped++, { once: true }); v.currentTime = 3; return 0; })()");
+  await until(() => js("window.jumped"), 1);
+  s.store.change("FUN-2", "Robin", (t) => { t.comments.push({ at: new Date().toISOString(), by: "Robin", body: "Nice" }); t.status = "Done"; return "x"; });
+  await says("#said", "Nice");
+  expect(await js("document.querySelector('#text video').paused")).toBe(false);
+});
+test("V shows them large, J and K go through them, and Escape comes back", async () => {
+  const large = () => js("document.querySelector('#view[open] > *')?.tagName ?? ''");
+  await press("v"); await until(large, "VIDEO");
+  expect(await js("document.querySelector('#text video').paused")).toBe(true);
+  await press("j"); await until(large, "IMG");
+  await press("j"); await until(large, "IMG"); await press("k"); await until(large, "VIDEO");
+  await press("Escape"); await until(large, "");
+  expect([await js("location.hash"), await js("document.querySelectorAll('#view > *').length")]).toEqual(["#FUN-2", 0]);
+  await js("document.querySelector('#text .shown img').click()"); await until(large, "IMG");
+  await js("document.querySelector('#view img').click()"); await until(large, "");
+});
+test("one that goes, or that this browser can't play, says so with its path", async () => {
+  fs.writeFileSync(join(folder, "odd.mp4"), Buffer.concat([Buffer.from("\0\0\0\x1cftypisom\0\0\0\x01", "latin1"), Buffer.alloc(3000, 7)])); fs.copyFileSync(join(folder, "clip.mp4"), join(folder, "goes.mp4"));
+  rex("FUN-3", { body: "`~/odd.mp4`\n\n`~/goes.mp4`" });
+  await read("FUN-3"); await until(() => shown("video"), 2);
+  fs.rmSync(join(folder, "goes.mp4"));
+  const play = () => js("(() => { document.querySelectorAll('#text video').forEach((v) => { v.muted = true; v.play().catch(() => {}); }); return 0; })()");
+  await until(async () => { await play(); return note(); }, ["This browser can't play ~/odd.mp4.", "~/goes.mp4 isn't there any more."]);
 });
