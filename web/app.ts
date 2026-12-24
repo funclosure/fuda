@@ -26,6 +26,8 @@ function mark(name: string) {
   use.setAttribute("href", `#${id}`); svg.append(use);
   return svg;
 }
+/** a project's own icon ("" is all of them). Once one has an icon, the others get a plain mark, so their names line up */
+const icon = (project: string) => icons[project] || (project === "" && Object.keys(icons).length) ? el("img", { class: "icon", src: icons[project] ?? "/icon.svg", alt: "" }) : Object.keys(icons).length ? mark("project") : undefined;
 const list = $("list"), page = $("ticket"), ask = $<HTMLInputElement>("ask"), comment = $<HTMLTextAreaElement>("comment");
 const menuBox = $<HTMLDialogElement>("menu"), newBox = $<HTMLDialogElement>("new");
 
@@ -39,7 +41,7 @@ const saved = (k: string) => { try { return localStorage.getItem(`fuda:${k}`) ??
 const save = (k: string, v: string) => { try { if (v) localStorage.setItem(`fuda:${k}`, v); else localStorage.removeItem(`fuda:${k}`); } catch {} };
 
 const rows = new Map<string, Row>();
-let broken: { file: string; why: string }[] = [];
+let broken: { file: string; why: string }[] = [], icons: Record<string, string> = {};             // (the projects that have an icon, and where it is)
 let project = saved("project"), view = saved("view") in VIEWS ? saved("view") : "Active";      // (project: "" is all, "-" is none)
 let shown: string[] = [], current = "", open: Whole | null = null;
 const picked = new Set<string>();
@@ -93,7 +95,7 @@ function lay(into: HTMLElement, wanted: HTMLElement[]) {
 /** (its status is the heading's. Only one that kept its place while its status changed has a mark of its own) */
 const drawRow = (r: Row, under: string) => el("a", { class: "row", id: r.id, href: `#${r.id}`, role: "option", tabindex: "-1" },
   mark(r.priority), el("span", { class: "no" }, r.id), ...(r.status === under ? [] : [mark(r.status)]), el("b", {}, r.title),
-  el("span", { class: "lb" }, r.labels.join(", ")), el("span", { class: "pj" }, r.project), when(r.closed ?? r.updated));
+  el("span", { class: "lb" }, r.labels.join(", ")), el("span", { class: "pj" }, ...(r.project ? [icon(r.project) ?? "", r.project] : [])), when(r.closed ?? r.updated));
 
 function draw() {
   // (the ticket pointed at stays where it is on the screen, whatever comes or goes above it)
@@ -102,7 +104,7 @@ function draw() {
   shown = [];
   for (const [name, group] of groups()) {
     wanted.push(keep(`group ${name}`, group.length, () => el("h2", { role: "presentation" }, mark(name), name, el("span", {}, String(group.length)))));
-    for (const r of group) { wanted.push(keep(r.id, [r, name], () => drawRow(r, name))); shown.push(r.id); }
+    for (const r of group) { wanted.push(keep(r.id, [r, name, icons], () => drawRow(r, name))); shown.push(r.id); }
   }
   if (!shown.length) wanted.push(el("p", { class: "none" }, view === "Active" ? "Nothing active here." : view === "Backlog" ? "The backlog is empty." : "Nothing closed yet."));
   lay(list, wanted);
@@ -128,7 +130,8 @@ const projects = () => ["", ...[...new Set([...rows.values()].map((r) => r.proje
   ...(project === "-" || [...rows.values()].some((r) => !r.project && !VIEWS.Closed!.includes(r.status)) ? ["-"] : [])];
 const called = (p: string) => p === "" ? "All tickets" : p === "-" ? "No project" : p;
 function drawAround() {
-  $("where").textContent = called(project);
+  $("where").firstElementChild!.textContent = called(project);
+  if ($("here").getAttribute("src") !== (icons[project] ?? "/icon.svg")) $("here").setAttribute("src", icons[project] ?? "/icon.svg");
   $("views").replaceChildren(...Object.keys(VIEWS).map((v) => el("button", { "data-do": `Go to ${v.toLowerCase()}`, "aria-pressed": String(v === view), title: `G then ${v[0]}` }, v)));
   document.body.classList.toggle("one", !!project);
   if (reading()) $("place").textContent = shown.includes(reading()) ? `${shown.indexOf(reading()) + 1} / ${shown.length}` : "";
@@ -211,7 +214,7 @@ const PROPS: [string, string, (t: Row) => [Node | string, string, boolean]][] = 
   ["Change status", "s", (t) => [mark(t.status), t.status, true]],
   ["Change priority", "p", (t) => [mark(t.priority), t.priority === "None" ? "No priority" : t.priority, t.priority !== "None"]],
   ["Change labels", "l", (t) => [mark("label"), t.labels.join(", ") || "No labels", !!t.labels.length]],
-  ["Move to project", "P", (t) => [mark("project"), t.project || "No project", !!t.project]],
+  ["Move to project", "P", (t) => [(t.project && icon(t.project)) || mark("project"), t.project || "No project", !!t.project]],
 ];
 const drawProps = (t: Whole) => [...PROPS.map(([name, key, of]) => {
   const [m, text, some] = of(t);
@@ -361,8 +364,12 @@ onSend($("reply"), async () => {
 });
 
 // ---- pictures: each waits at the server until the text that names it is sent, and is then kept with it, as one change ----
-const chooser = el("input", { type: "file", accept: "image/png,image/jpeg,image/gif,image/webp", multiple: "" }) as HTMLInputElement;
-chooser.onchange = () => { add([...chooser.files!]); chooser.value = ""; };
+const chooser = el("input", { type: "file" }) as HTMLInputElement;
+function choose(accept: string, multiple: boolean, then: (files: File[]) => unknown) {
+  chooser.accept = accept; chooser.multiple = multiple;
+  chooser.onchange = () => { const files = [...chooser.files!]; chooser.value = ""; then(files); };
+  chooser.click();
+}
 const picButton = () => document.querySelector(".pic")!.cloneNode(true);
 let adding: Promise<unknown> = Promise.resolve();                 // (sending waits for it)
 const base64 = (f: File) => new Promise<string>((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(",")[1] ?? ""); r.onerror = () => no(new Error(`${f.name} can't be read.`)); r.readAsDataURL(f); });
@@ -384,6 +391,13 @@ function add(files: File[]) {
       say("");
     } catch (e: any) { say(e.message); }
   });
+}
+/** a project's icon, from any picture; if it has one, it can also go */
+function changeIcon(project: string) {
+  const send = async (q: object, said: string) => { try { ({ icons } = await server("/api/icon", { project, ...q })); draw(); if (open) $("props").replaceChildren(...drawProps(open)); say(said); } catch (e: any) { say(e.message); } };
+  const another = () => choose("image/*,.icns", false, async ([f]) => { if (!f) return; if (f.size > 10e6) return say(`${f.name} is ${(f.size / 1e6).toFixed(1)} MB; the most for a picture is 10.`); send({ name: f.name, data: await base64(f) }, `${project} has a new icon.`); });
+  if (!icons[project]) return another();
+  menu(`The icon of ${project}…`, (q) => matching([{ label: "Choose another picture…", run: another }, { label: "Remove it", run: () => send({}, `${project} has no icon now.`) }], q));
 }
 /** the pictures named in what's being written, small, under it */
 function thumbs(box: HTMLTextAreaElement) {
@@ -484,7 +498,7 @@ const names = (of: (r: Row) => string[]) => { const n = new Map<string, number>(
 const withNew = (all: Item[], q: string, make: (name: string) => Item) => [...matching(all, q), ...(q && !all.some((i) => fold(i.label) === fold(q)) ? [make(q)] : [])];
 const chooseStatus = (now: string, then: (s: string) => unknown, of = "") => menu("Change status to…", (q) => matching(STATUSES.map((s, i) => ({ label: s, mark: mark(s), keys: String(i + 1), on: s === now, run: () => then(s) })), q), of);
 const choosePriority = (now: string, then: (p: string) => unknown, of = "") => menu("Change priority to…", (q) => matching(PRIORITIES.map((p, i) => ({ label: p === "None" ? "No priority" : p, mark: mark(p), keys: String((i + 1) % 5), on: p === now, run: () => then(p) })), q), of);
-const chooseProject = (now: string, then: (p: string) => unknown, of = "") => menu("Move to project…", (q) => withNew([...names((r) => [r.project]), ""].map((p) => ({ label: p || "No project", on: p === now, run: () => then(p) })), q, (p) => ({ label: `New project “${p}”`, run: () => then(p) })), of);
+const chooseProject = (now: string, then: (p: string) => unknown, of = "") => menu("Move to project…", (q) => withNew([...names((r) => [r.project]), ""].map((p) => ({ label: p || "No project", mark: p ? icon(p) : undefined, on: p === now, run: () => then(p) })), q, (p) => ({ label: `New project “${p}”`, run: () => then(p) })), of);
 const chooseLabels = (has: (l: string) => boolean, then: (l: string, on: boolean) => unknown, of = "", more: () => string[] = () => []) => menu("Add or remove labels…", (q) => withNew([...new Set([...names((r) => r.labels), ...more()])].map((l) => ({ label: l, on: has(l), stay: true, run: () => then(l, !has(l)) })), q, (l) => ({ label: `New label “${l}”`, stay: true, run: () => then(l, true) })), of);
 
 /** tickets, found by the server: every word must be there, in any project, open or closed */
@@ -515,7 +529,7 @@ function newTicket() {
 }
 function drawNew(focus = "") {
   if (newBox.open) save("new", fresh.title || fresh.body ? JSON.stringify(fresh) : "");
-  $("new-props").replaceChildren(...PROPS.map(([name, , of]) => { const [m, text] = of(fresh as unknown as Row); return el("button", { type: "button", "data-new": name }, ...(m instanceof SVGElement ? [m] : []), text); }));
+  $("new-props").replaceChildren(...PROPS.map(([name, , of]) => { const [m, text] = of(fresh as unknown as Row); return el("button", { type: "button", "data-new": name }, ...(m instanceof Element ? [m] : []), text); }));
   if (focus) $("new-props").querySelector<HTMLElement>(`[data-new="${focus}"]`)?.focus();
 }
 $("new-props").onclick = (e) => {
@@ -552,7 +566,7 @@ const COMMANDS: Command[] = [
   { name: "Try sending the comment again", key: "", on: () => tells && reading() && lastUnsent(), run: () => again(lastUnsent()!) },
   { name: "Send the comment to someone else", key: "", on: () => tells && reading() && lastUnsent(), run: () => sendOther(lastUnsent()!) },
   { name: "Edit", key: "e", on: one, run: edit },
-  { name: "Add a picture", key: "i", on: () => newBox.open || one(), run: async () => { if (!newBox.open && !reading()) await openTicket(targets()[0]!); chooser.click(); } },
+  { name: "Add a picture", key: "i", on: () => newBox.open || one(), run: async () => { if (!newBox.open && !reading()) await openTicket(targets()[0]!); choose("image/png,image/jpeg,image/gif,image/webp", true, add); } },
   { name: "View pictures and videos", key: "v", on: () => reading() && media().length, run: () => enlarge(0) },
   { name: "Link to another ticket", key: "r", on: one, run: link },
   { name: "Remove a link", key: "", on: () => reading() && open && open.links.length + open.backlinks.length, run: unlink },
@@ -566,7 +580,8 @@ const COMMANDS: Command[] = [
   { name: "Go to active", key: "g a", run: () => go({ view: "Active" }) },
   { name: "Go to backlog", key: "g b", run: () => go({ view: "Backlog" }) },
   { name: "Go to closed", key: "g c", run: () => go({ view: "Closed" }) },
-  { name: "Go to project", key: "g p", run: () => menu("Go to project…", (q) => matching(projects().map((p, i) => ({ label: called(p), on: p === project, keys: String(i + 1), run: () => go({ project: p }) })), q)) },
+  { name: "Go to project", key: "g p", run: () => menu("Go to project…", (q) => matching(projects().map((p, i) => ({ label: called(p), mark: icon(p), on: p === project, keys: String(i + 1), run: () => go({ project: p }) })), q)) },
+  { name: "Change a project's icon", key: "", on: () => names((r) => [r.project]).length, run: () => { const p = reading() ? first().project : project === "-" ? "" : project; if (p) changeIcon(p); else menu("Whose icon?", (q) => matching(names((r) => [r.project]).map((p) => ({ label: p, mark: icon(p), run: () => changeIcon(p) })), q)); } },
   { name: "Back", key: "Escape", on: () => reading() || picked.size, run: () => { if (reading()) back(); else { picked.clear(); drawPicked(); } } },
   { name: "Commands", key: "⌘k", run: () => menu("Type a command, or find a ticket…", async (q) => [
     ...matching(COMMANDS.filter((c) => c.name !== "Commands" && (!c.on || c.on())).map((c) => ({ label: c.name, keys: c.key, run: c.run })), q), ...(q.length > 1 ? await find(q, openTicket) : [])], about()) },
@@ -641,7 +656,7 @@ async function load() {
   const all = await server("/api/tickets"), had = new Map(rows);
   rows.clear();
   for (const r of all.tickets as Row[]) { const h = had.get(r.id); rows.set(r.id, h && h.updated > r.updated ? h : r); }      // (a change can overtake the list)
-  broken = all.unreadable; tells = all.tells;
+  broken = all.unreadable; tells = all.tells; icons = all.icons;
 }
 let lost = false;
 function listen() {
@@ -649,11 +664,11 @@ function listen() {
   // (the list again, now that it's listening: what changed before this moment, nobody told this page)
   events.onopen = async () => { try { await load(); if (lost) say(""); lost = false; draw(); if (reading()) show(reading()); } catch {} };
   events.onmessage = (e) => {
-    const { changed, gone, unreadable, unsent } = JSON.parse(e.data) as { changed: Row[]; gone: string[]; unreadable: typeof broken; unsent?: string };
+    const { changed, gone, unreadable, unsent, icons: pictures } = JSON.parse(e.data) as { changed: Row[]; gone: string[]; unreadable: typeof broken; unsent?: string; icons?: typeof icons };
     const id = reading() || current, was = rows.get(id);
     for (const r of changed) rows.set(r.id, r);
     for (const id of gone) rows.delete(id);
-    broken = unreadable;
+    broken = unreadable; icons = pictures ?? icons;
     const now = rows.get(id);
     if (was && now && kept?.id !== id && (was.status !== now.status || was.priority !== now.priority || was.project !== now.project)) kept = was;
     draw();

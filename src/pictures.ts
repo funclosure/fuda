@@ -1,5 +1,8 @@
 // A ticket's pictures: which kinds there are, told by how the file itself starts, and what one is called when it's kept.
-import { basename } from "node:path";
+// And a project's icon.
+import fs from "node:fs";
+import { tmpdir } from "node:os";
+import { basename, join } from "node:path";
 import { FudaError } from "./ticket.ts";
 
 export const KINDS: Record<string, { type: string; starts: RegExp }> = {
@@ -20,3 +23,14 @@ export function kindOf(bytes: Uint8Array, name: string): string {
 export const wordsFor = (file: string) => basename(file).replace(/\.[^.]*$/, "").replace(/[[\]\\\s]+/g, " ").trim() || "picture";
 /** the name to keep it under (one case: to a Mac, A.png is a.png) */
 export const plainName = (words: string) => words.normalize("NFKD").replace(/[^A-Za-z0-9_-]+/g, "-").slice(0, 80).replace(/^-+|-+$/g, "").toLowerCase() || "picture";
+
+/** any picture this Mac can read (an SVG or an app's .icns too), as a PNG small enough for a list: a project's icon */
+export function iconFrom(bytes: Uint8Array, name: string): Uint8Array {
+  const dir = fs.mkdtempSync(join(tmpdir(), "fuda-icon-")), from = join(dir, /\.svg$/i.test(name) ? "from.svg" : "from"), to = join(dir, "icon.png");     // (an SVG is only known by its name)
+  try {
+    fs.writeFileSync(from, bytes);
+    Bun.spawnSync(["/usr/bin/sips", "-s", "format", "png", "-Z", "128", from, "--out", to], { stdin: "ignore", stdout: "ignore", stderr: "ignore", timeout: 20_000 });
+    if (!fs.existsSync(to)) throw new FudaError(`"${basename(name)}" isn't a picture this Mac can read`);
+    return fs.readFileSync(to);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+}

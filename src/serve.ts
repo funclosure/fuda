@@ -8,8 +8,8 @@ import { makeGuard } from "./guard.ts";
 import { render } from "./markdown.ts";
 import { HOME, look as lookAt, named } from "./named.ts";
 import { onChange, type OnChange } from "./onchange.ts";
-import { kindOf, KINDS } from "./pictures.ts";
-import { Store, type Put, type Unreadable } from "./store.ts";
+import { iconFrom, kindOf, KINDS } from "./pictures.ts";
+import { iconOf, Store, type Put, type Unreadable } from "./store.ts";
 import { teller, type Teller } from "./tell.ts";
 import { clean, FudaError, LINKS, oneLine, PRIORITIES, revOf, STATUSES, type Comment, type Ticket, type Told } from "./ticket.ts";
 
@@ -53,7 +53,7 @@ export async function serve(store: Store, o: { port: number; by: string; guard?:
   for (const size of [180, 192, 512]) page[`/icon-${size}.png`] = [file(`icon-${size}.png`), "image/png"];
 
   const home = o.home ?? HOME;
-  let tickets = new Map<string, Ticket>(), unreadable: Unreadable[] = [];
+  let tickets = new Map<string, Ticket>(), unreadable: Unreadable[] = [], icons: Record<string, string> = {};
   const open = new Set<ReadableStreamDefaultController<string>>();
   const tell = (what: object) => open.forEach((c) => { try { c.enqueue(`data: ${JSON.stringify(what)}\n\n`); } catch { open.delete(c); } });
   let after: OnChange | undefined;
@@ -62,17 +62,20 @@ export async function serve(store: Store, o: { port: number; by: string; guard?:
   function look() {
     const now = store.all(), next = new Map(now.tickets.map((t) => [t.id, t]));
     const changed = now.tickets.filter((t) => !Bun.deepEquals(tickets.get(t.id), t)), gone = [...tickets.keys()].filter((id) => !next.has(id));
-    const other = !Bun.deepEquals(unreadable, now.unreadable);
+    // (where the page finds each project's icon: another address when it's another picture, so a browser can keep it)
+    const pictures = Object.fromEntries([...new Set(now.tickets.map((t) => t.project))].flatMap((p) => { const f = p && fs.statSync(join(store.home, iconOf(p)), { throwIfNoEntry: false }); return f ? [[p, `/${iconOf(p)}?${Math.round(f.mtimeMs)}`]] : []; }));
+    const other = !Bun.deepEquals(unreadable, now.unreadable) || !Bun.deepEquals(icons, pictures);
     // (a ticket that left the project, or is gone, was ours before)
     if ([...changed.map((t) => t.id), ...gone].some((id) => ours(tickets.get(id)) || ours(next.get(id)))) after?.changed();
-    tickets = next; unreadable = now.unreadable;
-    if (changed.length || gone.length || other) tell({ changed: changed.map(row), gone, unreadable });
+    tickets = next; unreadable = now.unreadable; icons = pictures;
+    if (changed.length || gone.length || other) tell({ changed: changed.map(row), gone, unreadable, icons });
   }
   look();
   let soon: Timer | undefined;
-  const watcher = fs.watch(join(store.home, "tickets"), () => {
+  fs.mkdirSync(join(store.home, "icons"), { recursive: true });
+  const watchers = ["tickets", "icons"].map((folder) => fs.watch(join(store.home, folder), () => {
     soon ??= setTimeout(() => { soon = undefined; try { look(); } catch (e: any) { console.error(`fuda: ${e.message}`); } }, 30);
-  });
+  }));
 
   /** who to show. Linear signed every session's work with its one account, so what that account wrote is only "from Linear" */
   const who = (by: string) => [...tickets.values()].some((t) => t.linear && t.by === by) ? "from Linear" : by;
@@ -160,30 +163,43 @@ export async function serve(store: Store, o: { port: number; by: string; guard?:
     },
     "/api/link": (q) => { store.link(store.id(String(q.id)), text(q.kind, "kind"), store.id(String(q.to)), o.by, !!q.remove); return get(q.id); },
   };
+  /** what brings a picture along, so it may be long, and isn't about one ticket */
+  const pictures: Record<string, (q: any) => object> = {
+    "/api/picture": (q) => {
+      const bytes = Buffer.from(text(q.data, "data"), "base64"), name = `${Bun.SHA256.hash(bytes, "hex").slice(0, 16)}.${kindOf(bytes, text(q.name ?? "picture", "name"))}`;
+      fs.mkdirSync(PASTED, { recursive: true, mode: 0o700 });
+      fs.writeFileSync(join(PASTED, `${name}.tmp`), bytes);
+      fs.renameSync(join(PASTED, `${name}.tmp`), join(PASTED, name));
+      return { path: `pasted/${name}` };
+    },
+    // (without a picture: no icon)
+    "/api/icon": (q) => {
+      const project = text(q.project, "project");
+      if (!project || ![...tickets.values()].some((t) => t.project === project)) throw new FudaError(`There's no project “${project}”.`);
+      store.warnings = [];
+      store.keep(iconOf(project), q.data === undefined ? null : iconFrom(Buffer.from(text(q.data, "data"), "base64"), text(q.name ?? "picture", "name")), o.by, `${project}: ${q.data === undefined ? "no icon" : "a new icon"}`);
+      look();
+      return { icons, warnings: store.warnings };
+    },
+  };
 
   async function answer(req: Request): Promise<Response> {
     const url = new URL(req.url), path = url.pathname;
     if (req.method === "POST") {
-      const change = changes[path], picture = path === "/api/picture";
+      const change = changes[path], picture = pictures[path];
       if (!change && !picture) return Response.json({ error: "there's nothing here" }, { status: 404 });
       if (!picture && Number(req.headers.get("content-length")) > 2_000_000) return Response.json({ error: "That's too long to save: the most is 200 KB." }, { status: 413 });
       const q = await req.json().catch(() => null);
       if (typeof q !== "object" || q === null) throw new FudaError("send a JSON object");
-      if (!change) {
-        const bytes = Buffer.from(text(q.data, "data"), "base64"), name = `${Bun.SHA256.hash(bytes, "hex").slice(0, 16)}.${kindOf(bytes, text(q.name ?? "picture", "name"))}`;
-        fs.mkdirSync(PASTED, { recursive: true, mode: 0o700 });
-        fs.writeFileSync(join(PASTED, `${name}.tmp`), bytes);
-        fs.renameSync(join(PASTED, `${name}.tmp`), join(PASTED, name));
-        return Response.json({ path: `pasted/${name}` });
-      }
+      if (picture) return Response.json(picture(q));
       store.warnings = [];
-      const t = change(q);
+      const t = change!(q);
       look();                                     // (so the answer, and what the pages hear, are never behind)
       return Response.json({ ticket: await whole(t), row: row(t), warnings: store.warnings });
     }
     if (page[path]) return new Response(page[path][0], { headers: { "content-type": page[path][1] } });
     if (path === "/api/tickets") {
-      return Response.json({ tickets: [...tickets.values()].map(row), unreadable, by: o.by, tells: !!post, statuses: STATUSES, priorities: PRIORITIES, links: [...new Set(Object.entries(LINKS).flat())] });
+      return Response.json({ tickets: [...tickets.values()].map(row), unreadable, icons, by: o.by, tells: !!post, statuses: STATUSES, priorities: PRIORITIES, links: [...new Set(Object.entries(LINKS).flat())] });
     }
     if (path === "/api/search") return Response.json(find([...tickets.values()], url.searchParams.get("q") ?? "").map((h) => ({ id: h.t.id, match: h.match })));
     if (path.startsWith("/api/ticket/")) return Response.json(await whole(get(decodeURIComponent(path.slice(12)))));
@@ -199,6 +215,8 @@ export async function serve(store: Store, o: { port: number; by: string; guard?:
       const at = file ? join(store.home, "files", file[1]!, file[2]!) : join(PASTED, waiting![1]!), type = KINDS[path.split(".").pop()!.toLowerCase().replace("jpeg", "jpg")]?.type;
       if (fs.lstatSync(at, { throwIfNoEntry: false })?.isFile()) return new Response(Bun.file(at), { headers: type ? { "content-type": type } : { "content-type": "application/octet-stream", "content-disposition": "attachment" } });
     }
+    // (only the ones it told of: no other path is asked of the disk)
+    if (path.startsWith("/icons/") && Object.values(icons).some((i) => i.split("?")[0] === path)) return new Response(Bun.file(join(store.home, path)), { headers: { "content-type": "image/png", "cache-control": "private, max-age=31536000, immutable" } });
     const place = /^\/named\/([A-Z][A-Z0-9]*-\d+)\/(\d{1,5})\/(\d{1,5})$/.exec(path);
     if (place) {
       const t = get(place[1]), n = Number(place[2]), at = named((n ? t.comments[n - 1]?.body : t.body) ?? "", home)[Number(place[3])];
@@ -216,14 +234,14 @@ export async function serve(store: Store, o: { port: number; by: string; guard?:
       let r = await guard!(req);
       if (!r) try { r = await answer(req); }
       catch (e: any) { r = Response.json({ error: e.message }, { status: e instanceof Conflict ? 409 : e instanceof FudaError ? 400 : 500 }); }
-      for (const [k, v] of Object.entries(HEADERS)) r.headers.set(k, v);
+      for (const [k, v] of Object.entries(HEADERS)) if (k !== "cache-control" || !r.headers.has(k)) r.headers.set(k, v);
       return r;
     },
   };
   let server: ReturnType<typeof Bun.serve>;
   try { server = Bun.serve(options); }
-  catch (e: any) { watcher.close(); throw e.code === "EADDRINUSE" ? new FudaError(`port ${o.port} is taken: Fuda's page may be open there already. Another one: --port ${o.port + 1}`) : e; }
+  catch (e: any) { watchers.forEach((w) => w.close()); throw e.code === "EADDRINUSE" ? new FudaError(`port ${o.port} is taken: Fuda's page may be open there already. Another one: --port ${o.port + 1}`) : e; }
   guard ??= makeGuard(server.port!);
   if (o.onChange) { after = onChange(o.onChange, o.times); after.changed(); }     // (once now: something may have changed while no server ran)
-  return { url: `http://localhost:${server.port}`, port: server.port, stop() { watcher.close(); clearTimeout(soon); after?.stop(); post?.stop(); open.forEach((c) => { try { c.close(); } catch {} }); return server.stop(true); } };
+  return { url: `http://localhost:${server.port}`, port: server.port, stop() { watchers.forEach((w) => w.close()); clearTimeout(soon); after?.stop(); post?.stop(); open.forEach((c) => { try { c.close(); } catch {} }); return server.stop(true); } };
 }

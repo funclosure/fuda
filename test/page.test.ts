@@ -261,8 +261,9 @@ test("the comment box says who will get it, ⌘J changes that, and the comment s
     await until(() => js("document.activeElement.id"), "comment"); await until(label, "Goes to hall");
     await press("⌘Enter");
     await until(said, ["Alex", "Not sent to hall yet: desk didn't wake up.Try againSend to…"]);
-    await js("document.querySelector('.unsent button').click()"); await until(() => sent().length, 3); await until(said, ["Alex", "Not sent to hall yet: desk didn't wake up.Try againSend to…"]);
-    put("mended"); await js("document.querySelector('.unsent button + button').click()"); await until(() => js("document.querySelectorAll('.item').length"), 3); await choose(2);
+    await js("document.querySelector('.unsent button').click()"); await until(() => sent().length, 3);
+    await until(async () => (await (await fetch(`${server.url}/api/ticket/FUN-1`)).json()).comments.at(-1).told.state, "not sent");      // (it says "Sending" for a moment, and the buttons go)
+    put("mended"); await until(() => js("(() => { const b = document.querySelector('.unsent button + button'); b?.click(); return !!b; })()"), true); await until(() => js("document.querySelectorAll('.item').length"), 3); await choose(2);
     await until(said, ["Alex · Sent to fuda"]);
 
     await press("m"); await type("#comment", "for me"); await press("⌘j"); await until(() => js("document.querySelector('#menu').open"), true);
@@ -292,6 +293,28 @@ test("in the list, a ticket that a session moves while you're on it says its new
 test("a number shows one project, and there's no sidebar to press", async () => {
   await visit(); await press("3"); await until(() => text("#where"), "Shop"); await press("1"); await until(() => text("#where"), "All tickets");
   expect(await js("document.querySelectorAll('nav').length")).toBe(0);
+});
+test("a project's icon shows by its name wherever the project does, also in a page that's open when it's set, and can be removed", async () => {
+  await visit();
+  const src = (at: string) => js(`document.querySelector(${JSON.stringify(at)})?.getAttribute("src")?.split("?")[0]`), row = "#FUN-1 .pj";
+  await until(() => src("#here"), "/icon.svg");
+  expect(await js("!!document.querySelector('.pj img, .pj svg')")).toBe(false);
+  const file = join(folder, "logo.svg"); fs.writeFileSync(file, '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 9 9"><rect width="9" height="9" fill="red"/></svg>');
+  await s.fuda("icon", "Home", file);                                                          // (a session does it)
+  await until(() => src(`${row} img`), "/icons/Home.png");
+  await until(() => js(`(() => { const i = document.querySelector("${row} img"); return i.complete && i.naturalWidth; })()`), 128);
+  await js("document.querySelector('#where').click()");                                        // (its name is a button, with an arrow)
+  await until(() => js("[...document.querySelectorAll('#choices .item img')].map((i) => i.getAttribute('src').split('?')[0]).join()"), "/icon.svg,/icons/Home.png");
+  const choose = async (words: string, left: string) => { await type("#ask", words); await until(() => text("#choices"), left); await js("document.querySelector('.item').click()"); };
+  await choose("Home", "Home2");
+  await until(() => src("#here"), "/icons/Home.png");
+  await read("FUN-1");
+  await until(() => src("#props img"), "/icons/Home.png");
+  await press("⌘k"); await choose("project's icon", "Change a project's icon");
+  await until(() => js("document.querySelector('#ask').placeholder"), "The icon of Home…");
+  await choose("Remove", "Remove it");
+  await until(() => js("!!document.querySelector('#props img')"), false);
+  expect(fs.existsSync(join(s.home, "icons/Home.png"))).toBe(false);
 });
 test("the font is Fuda's own, and the one you're on is never hidden, up or down a long list", async () => {
   for (let i = 0; i < 30; i++) s.store.create({ title: `Many ${i}`, status: i % 10 ? "Todo" : "In Progress", project: "Home" }, "Robin");

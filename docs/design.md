@@ -25,6 +25,7 @@ One Markdown file, `tickets/FUN-279.md`. Fields on top (each value is JSON, so a
 - **Status:** Backlog, Todo, In Progress, In Review, Done, Canceled. **Priority:** Urgent, High, Medium, Low, None.
 - **Links:** blocks, duplicates, child-of, related. Each is kept on one ticket only, so it can't be half made. The other ticket's side is worked out when it's shown.
 - **Projects and labels** are only names on tickets. A new one is spelled as the others already spell it, and a new project is pointed out, so a typo shows.
+- **A project's icon** is `icons/Home.png`, in the same git repository, named after the project (encoded, so any name is safe). macOS's own `sips` makes it from any picture it can read, as a PNG of at most 128 pixels, so it stays small and an SVG never reaches the page.
 - **Files and pictures** live in `files/FUN-279/`, in the same git repository. The text points at them from the tracker's folder, `![the lamp](files/FUN-279/lamp.png)`, so the folder can move and the web page can serve them. A picture is saved in the same change as the text that names it, just before it. What counts is how the file itself starts (PNG, JPEG, GIF or WebP, up to 10 MB), not its name.
 - **Files that stay where they are:** a picture or a video that a ticket names by its path (`~/Movies/trip.mp4`, in backticks, plain, or as a link) is shown under the line that names it. It isn't copied, so the history stays small.
 - **`closed`** is when it became Done or Canceled. It goes away if the ticket is opened again.
@@ -56,7 +57,7 @@ Measured on a Mac with an M5 Pro, with 5,000 tickets of about 2 KB (files: the f
 - **A file that can't be read** is named in a warning and left alone: the rest still work, changes to it are refused, and `export` stops instead of leaving it out.
 
 ## The commands
-`init`, `new`, `ls`, `show`, `edit`, `move`, `comment`, `link`, `search`, `export`, `import`. All take `--json`; text comes from stdin with `-`; `fuda help` is the whole manual.
+`init`, `new`, `ls`, `show`, `edit`, `move`, `comment`, `link`, `search`, `icon`, `export`, `import`, `serve`. All take `--json`; text comes from stdin with `-`; `fuda help` is the whole manual.
 Who wrote it: `--by`, else `FUDA_BY`, else the Claude session's id, else the Mac's user.
 
 ## How it's reached
@@ -77,6 +78,7 @@ Who wrote it: `--by`, else `FUDA_BY`, else the Claude session's id, else the Mac
 - **Nothing moves under the reader:** a ticket you're on keeps its place if a session moves it, until you go on. Words not sent yet are kept in the browser.
 - **Pictures** are pasted, dropped or chosen while writing. Each waits in the Mac's temporary folder, outside the tracker, until the text that names it is sent, so a draft that's thrown away leaves nothing in the history. macOS clears that folder after a few days; then the page says so, and asks for the picture again.
 - **Files a ticket names** are handed out by `src/named.ts`. **Naming a picture or a video in a ticket makes it viewable by whoever can open the page.** The page asks for one by ticket and place (`/named/FUN-12/0/0`), never by path. Each time, the server looks for it in the ticket's text again, and checks that it's a real picture or video by how the file starts, and that it's really inside the home folder after following links. If it can't be shown, the page says why. Paths in a block of code are left alone. A video is fetched from Play on, piece by piece.
+- **Icons** show beside a project's name: at the top, in the menus, in the list and on a ticket. A project without one has a plain mark once another has an icon. Each picture has an address of its own, so a browser can keep it.
 - **Safe:** it listens on 127.0.0.1 only, and `src/guard.ts` checks every request before anything else. A ticket's Markdown can't run a script or load anything from elsewhere (`src/markdown.ts`).
 - **An app:** `web/manifest.json` and three PNGs of `web/icon.svg`, its colour to the edges, let it be added to the Dock or a phone's home screen. The system rounds the corners. There's no offline copy: without the server there's nothing to show.
 - **Who wrote it:** the page signs with the name `fuda serve` was started with. Linear signed all sessions' work as one account, so the page shows that as "from Linear"; the files keep the name.

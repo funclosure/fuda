@@ -39,6 +39,8 @@ fuda serve                                        # the page, at http://localhos
 
 `fuda help` is the whole manual. On the page, `⌘K` lists everything you can do, with its key. The ones to start with: `J` `K` to move, `Enter` to open, `C` for a new ticket, `S` for its status, `G` `P` or a number for a project, `/` to search, `⌘Z` to undo. Paste or drop a picture while you write, and it's kept with the ticket. `V` shows a ticket's pictures large.
 
+A project is just a name you give a ticket with `-p`. `fuda icon Home house.svg` gives it an icon: any picture will do, an app's `.icns` too. On the page it's "Change a project's icon" in `⌘K`.
+
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/ticket-dark.png">

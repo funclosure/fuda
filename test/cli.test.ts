@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import fs from "node:fs";
 import { dirname, join } from "node:path";
+import { kindOf } from "../src/pictures.ts";
 import { emptyFolder, png, run, scratch } from "./scratch.ts";
 
 test("a ticket's life, in the command's own words", async () => {
@@ -233,4 +234,40 @@ test("twelve sessions add a different picture of the same name at once: all twel
   const said = s.store.read("FUN-1").comments.map((c) => /^(\d+)\n\n!\[shot\]\((.+)\)$/.exec(c.body)!);
   expect(new Set(said.map((m) => m[2])).size).toBe(12);
   for (const [, n, file] of said) expect(fs.readFileSync(join(s.home, file!))).toEqual(png(Number(n) + 1));
+});
+
+describe("a project's icon", () => {
+  const svg = (color: string) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect width="512" height="512" fill="${color}"/></svg>`;
+  const at = (name: string, bytes: string | Uint8Array) => { const file = join(emptyFolder(), name); fs.mkdirSync(dirname(file), { recursive: true }); fs.writeFileSync(file, bytes); return file; };
+  const wide = (file: string) => fs.readFileSync(file).readUInt32BE(16);                 // (a PNG says how wide it is there)
+
+  test("any picture becomes a small PNG in the tracker's history, and can be changed and taken away", async () => {
+    const s = scratch(), icon = join(s.home, "icons/Home.png");
+    s.store.create({ title: "a", project: "Home" }, "Robin");
+    expect(await s.fuda("icon", "home", at("logo.svg", svg("red")), "--by", "Robin")).toBe("Home has a new icon\n");
+    expect([kindOf(fs.readFileSync(icon), ""), wide(icon)]).toEqual(["png", 128]);
+    expect(s.git("show", "--format=%an: %s", "--name-only", "HEAD").split("\n")).toEqual(["Robin: Home: a new icon", "", "icons/Home.png"]);
+    const first = fs.readFileSync(icon);
+    await s.fuda("icon", "Home", at("logo.SVG", svg("blue")));
+    expect(fs.readFileSync(icon).equals(first)).toBe(false);
+    expect(await s.fuda("icon", "Home", "--remove")).toBe("Home has no icon\n");
+    expect([fs.existsSync(icon), s.git("status", "--porcelain"), s.git("log", "-1", "--format=%s")]).toEqual([false, "", "Home: no icon"]);
+  });
+  test("what isn't a picture, or no project, is refused and leaves the icon alone", async () => {
+    const s = scratch(); s.store.create({ title: "a", project: "Home" }, "Robin");
+    await s.fuda("icon", "Home", at("a.svg", svg("red")));
+    const before = s.git("rev-parse", "HEAD");
+    expect(await s.refused("icon", "Home", at("notes.png", "only words"))).toContain('"notes.png" isn\'t a picture this Mac can read');
+    expect(await s.refused("icon", "Home", "/nowhere.png")).toContain("I can't read /nowhere.png");
+    expect(await s.refused("icon", "Hoem", at("a.svg", svg("blue")))).toContain('there\'s no project "Hoem". They are: Home');
+    expect(await s.refused("icon", "Home")).toContain("it's: fuda icon <project> <file>");
+    expect([s.git("rev-parse", "HEAD"), s.git("status", "--porcelain")]).toEqual([before, ""]);
+  });
+  test("whatever a project is called, its icon stays in its folder, under a name of its own", async () => {
+    const s = scratch(), names = ["../../out", "a/b", "a-b", "..", "庭園", "庭".repeat(400), "庭".repeat(401), "100% \"it's\" <b>"], file = at("a.svg", svg("red"));
+    s.store.import(names.map((project, i) => ({ id: `FUN-${i + 1}`, title: "a", project, status: "Todo", by: "x", created: "2026-12-01T00:00:00Z", updated: "2026-12-01T00:00:00Z" })), "x");
+    await Promise.all(names.map((n) => s.fuda("icon", n, file)));                              // (all at once)
+    expect(fs.readdirSync(join(s.home, "icons")).filter((f) => f.endsWith(".png")).length).toBe(names.length);
+    expect(s.git("status", "--porcelain")).toBe("");
+  });
 });

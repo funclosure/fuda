@@ -1,9 +1,9 @@
 // The `fuda` command: reads what was asked, calls the store, prints the answer. Everything it knows how to do is in HELP.
 import fs from "node:fs";
 import { find } from "./find.ts";
-import { wordsFor } from "./pictures.ts";
+import { iconFrom, wordsFor } from "./pictures.ts";
 import { byId, clean, fold, FudaError, isClosed, oneLine, PRIORITIES, revOf, STATUSES, type Status, type Ticket } from "./ticket.ts";
-import { defaultHome, Store, type Put } from "./store.ts";
+import { defaultHome, iconOf, Store, type Put } from "./store.ts";
 
 const HELP = `fuda: tickets for one person and their agents
 
@@ -16,6 +16,7 @@ const HELP = `fuda: tickets for one person and their agents
   fuda move <id> <status>
   fuda comment <id> <text> [--picture <file>]…   a PNG, JPEG, GIF or WebP, kept in the tracker and shown under the text
   fuda link <id> <kind> <id> [--remove]      blocks, blocked-by, child-of, parent-of, duplicates, duplicated-by, related
+  fuda icon <project> <file> | --remove      the project's icon on the page, from any picture, .svg or .icns
   fuda export > tickets.json                 every ticket, whole
   fuda import <file.json>                    brings them in with their own numbers; safe to run again
   fuda serve [--port 5290]                   the page, at http://localhost:5290, on this Mac only
@@ -45,6 +46,7 @@ const COMMANDS: Record<string, { words: string[]; more?: boolean; flags: string[
   move: { words: ["id", "status"], flags: ["by"] },
   comment: { words: ["id", "text"], flags: ["picture", "by"] },
   link: { words: ["id", "kind", "id"], flags: ["remove", "by"] },
+  icon: { words: ["project"], more: true, flags: ["remove", "by"] },
   export: { words: [], flags: [] },
   import: { words: ["file.json"], flags: ["by"] },
   serve: { words: [], flags: ["port", "by", "on-change", "project", "tell"] },
@@ -116,11 +118,12 @@ function readable(store: Store): Ticket[] {
 function spelled(given: string, known: string[]): string {
   return known.find((k) => fold(k) === fold(oneLine(given))) ?? oneLine(given);
 }
+const projectsOf = (tickets: Ticket[]) => [...new Set(tickets.map((t) => t.project).filter(Boolean))].sort();
 /** the --project and --label of a change, spelled as the other tickets spell them; says so if the project is new */
 function named(store: Store, flags: Record<string, string[]>): { project?: string; labels: string[] } {
   if (!flags.project && !flags.label) return { labels: [] };
   const { tickets } = store.all();
-  const projects = [...new Set(tickets.map((t) => t.project).filter(Boolean))].sort(), known = tickets.flatMap((t) => t.labels);
+  const projects = projectsOf(tickets), known = tickets.flatMap((t) => t.labels);
   const project = flags.project && spelled(flags.project[0]!, projects);
   if (project && !projects.includes(project)) warn(`"${project}" is a new project.${projects.length ? ` The others: ${projects.join(", ")}` : ""}`);
   return { project, labels: (flags.label ?? []).map((l) => spelled(l, known)) };
@@ -261,6 +264,16 @@ async function run(command: string, args: string[]) {
       if (flags.json) return changed(r, "it's like that already");
       store.warnings.forEach(warn);
       return print(`${from} ${flags.remove ? "no longer " : ""}${words[1]} ${to}${r.changed ? "" : " already"}`);
+    }
+    case "icon": {
+      if (words.length !== (flags.remove ? 1 : 2)) throw new FudaError("it's: fuda icon <project> <file>, or fuda icon <project> --remove");
+      const projects = projectsOf(readable(store)), project = spelled(words[0]!, projects), file = iconOf(project);
+      if (!projects.includes(project)) throw new FudaError(`there's no project "${project}".${projects.length ? ` They are: ${projects.join(", ")}` : ""}`);
+      let bytes: Uint8Array | undefined;
+      if (!flags.remove) try { bytes = fs.readFileSync(words[1]!); } catch (e: any) { throw new FudaError(`I can't read ${words[1]}: ${e.message}`); }
+      store.keep(file, bytes ? iconFrom(bytes, words[1]!) : null, by, `${project}: ${bytes ? "a new icon" : "no icon"}`);
+      store.warnings.forEach(warn);
+      return flags.json ? json({ project, icon: bytes ? `${store.home}/${file}` : null }) : print(`${project} has ${bytes ? "a new icon" : "no icon"}`);
     }
     case "serve": {
       const port = Number(one("port") ?? 5290);

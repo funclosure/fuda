@@ -29,12 +29,13 @@
   <symbol id="label" viewBox="0 0 14 14"><path class="ring" d="M1.750 3.250v3.600c0 .400.150.770.430 1.050l4.200 4.200a1.500 1.500 0 0 0 2.120 0l3.600-3.600a1.500 1.500 0 0 0 0-2.120l-4.200-4.200a1.500 1.500 0 0 0-1.050-.430h-3.600a1.500 1.500 0 0 0-1.500 1.500z"/><circle class="full" cx="4.600" cy="4.600" r="1"/></symbol>
   <symbol id="project" viewBox="0 0 14 14"><rect class="ring" x="1.750" y="1.750" width="10.500" height="10.500" rx="2.750"/><path class="ring" d="M4.500 5h5M4.500 7.800h3"/></symbol>
   <symbol id="picture" viewBox="0 0 14 14"><rect class="ring" x="1.750" y="1.750" width="10.500" height="10.500" rx="2.750"/><circle class="full" cx="5" cy="5" r="1"/><path class="ring" d="M2.500 11l3.250-3.250 1.750 1.750 1.750-1.750 2.500 2.500"/></symbol>
+  <symbol id="down" viewBox="0 0 14 14"><path class="ring" d="M3.500 5.500L7 9l3.500-3.500"/></symbol>
   <symbol id="back" viewBox="0 0 14 14"><path class="ring" d="M8.750 2.750L4.500 7l4.250 4.250"/></symbol>
 </svg>
 
 <main>
   <section id="tickets">
-    <header><img class="fuda" src="/icon.svg" alt=""><button id="where" data-do="Go to project" title="Go to project (G P)"></button><div id="views" role="group" aria-label="Which tickets"></div><span id="picked"></span><button class="do" data-do="Search">Search<kbd>/</kbd></button><button class="do" data-do="New ticket" aria-label="New ticket">New<kbd>C</kbd></button><button class="do wide" data-do="Commands">Commands<kbd>⌘K</kbd></button></header>
+    <header><img id="here" class="icon" src="/icon.svg" alt="" data-do="Go to project"><button id="where" data-do="Go to project" title="Go to project (G P)"><span></span><svg class="mark" aria-hidden="true"><use href="#down"/></svg></button><div id="views" role="group" aria-label="Which tickets"></div><span id="picked"></span><button class="do" data-do="Search">Search<kbd>/</kbd></button><button class="do" data-do="New ticket" aria-label="New ticket">New<kbd>C</kbd></button><button class="do wide" data-do="Commands">Commands<kbd>⌘K</kbd></button></header>
     <div id="list" role="listbox" aria-label="Tickets" aria-multiselectable="true" tabindex="0"></div>
   </section>
   <section id="ticket" aria-label="Ticket" tabindex="-1">

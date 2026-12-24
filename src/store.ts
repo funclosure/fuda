@@ -183,13 +183,14 @@ export class Store {
     });
   }
 
-  /** keeps another file beside the tickets, in the same history */
-  keep(file: string, content: string | Uint8Array, by: string, message: string) {
+  /** keeps another file beside the tickets, in the same history; without content, takes it away */
+  keep(file: string, content: string | Uint8Array | null, by: string, message: string) {
     this.locked(() => {
-      if (fs.existsSync(this.path(file)) && fs.readFileSync(this.path(file)).equals(Buffer.from(content as string))) return;
+      const there = fs.existsSync(this.path(file)) ? fs.readFileSync(this.path(file)) : null;
+      if (content === null ? !there : there?.equals(Buffer.from(content as string))) return;
       this.commitStrays();
       fs.mkdirSync(dirname(this.path(file)), { recursive: true });
-      this.write(file, content);
+      if (content === null) fs.rmSync(this.path(file)); else this.write(file, content);
       this.commit(by, message, [file]);
     });
   }
@@ -297,5 +298,10 @@ export class Store {
   }
 }
 
+/** a project's icon, in the tracker's folder. No name of a project can lead out of it, or be too long for a file's */
+export function iconOf(project: string) {
+  const name = encodeURIComponent(project.toWellFormed());
+  return `icons/${name.length > 200 ? Bun.SHA256.hash(name, "hex") : name}.png`;
+}
 const fileOf = (id: string) => `tickets/${id}.md`;
 const settingsText = (s: { prefix: string; last: number }) => JSON.stringify(s, null, 2) + "\n";

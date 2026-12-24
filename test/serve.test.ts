@@ -152,6 +152,29 @@ describe("the server", () => {
     expect((await p.post("/api/change", { id: "FUN-2", body: `Again ![new](${path})`, rev })).ticket.body).toBe("Again ![new](files/FUN-2/new.png)");
     expect([commits(), p.git("status", "--porcelain")]).toEqual([before + 3, ""]);
   });
+  test("a project's icon: set, told to open pages, handed out under an address of its own, and taken away", async () => {
+    const p = await page(), data = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 9 9"><rect width="9" height="9" fill="red"/></svg>').toString("base64");
+    p.store.create({ title: "One", project: "庭 / Garden" }, "Robin");
+    while (!(await p.get("/api/tickets")).tickets.length) await Bun.sleep(20);
+    expect((await p.get("/api/tickets")).icons).toEqual({});
+    const events = (await fetch(`${p.at}/api/events`)).body!.getReader(), heard = async () => { for (let all = ""; ;) { all += new TextDecoder().decode((await events.read()).value); const m = /"icons":(\{[^}]*\})/.exec(all); if (m) return JSON.parse(m[1]!); } };
+
+    const { status, icons } = await p.post("/api/icon", { project: "庭 / Garden", name: "logo.svg", data }), src = icons["庭 / Garden"];
+    expect([status, src]).toEqual([200, expect.stringMatching(/^\/icons\/%E5%BA%AD%20%2F%20Garden\.png\?\d+$/)]);
+    expect(await heard()).toEqual(icons);
+    const seen = await fetch(p.at + src);
+    expect([seen.status, seen.headers.get("content-type"), seen.headers.get("content-security-policy")?.slice(0, 18), Buffer.from(await seen.arrayBuffer()).subarray(1, 4).toString()]).toEqual([200, "image/png", "default-src 'none'", "PNG"]);
+    expect(p.git("log", "-1", "--format=%an: %s")).toBe("Alex: 庭 / Garden: a new icon");
+
+    for (const path of ["/icons/", "/icons/Home.png", "/icons/..%2Ffuda.json", "/icons/%2e%2e%2ffuda.json"]) expect((await fetch(p.at + path)).status).toBe(404);
+    expect(await p.post("/api/icon", { project: "庭 / Garden", name: "a.png", data: Buffer.from("words").toString("base64") })).toMatchObject({ status: 400, error: expect.stringContaining("isn't a picture") });
+    expect(await p.post("/api/icon", { project: "Home", data })).toMatchObject({ status: 400, error: "There's no project “Home”." });
+    expect((await p.get("/api/tickets")).icons).toEqual(icons);
+
+    expect(await p.post("/api/icon", { project: "庭 / Garden" })).toMatchObject({ status: 200, icons: {} });
+    expect((await fetch(p.at + src)).status).toBe(404);
+    await events.cancel();
+  });
   test("refuses a file that isn't a picture, one that's too big, and a text whose picture isn't waiting any more", async () => {
     const p = await page(); p.store.create({ title: "One" }, "Robin");
     const send = (bytes: Uint8Array, name = "x.png") => p.post("/api/picture", { name, data: Buffer.from(bytes).toString("base64") });
