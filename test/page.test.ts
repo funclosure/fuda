@@ -238,7 +238,7 @@ test("one that goes, or that this browser can't play, says so with its path", as
   await until(async () => { await play(); return note(); }, ["This browser can't play ~/odd.mp4.", "~/goes.mp4 isn't there any more."]);
 });
 
-const label = () => js("document.querySelector('#goes').hidden ? 'hidden' : document.querySelector('#goes span').textContent"), said = () => js("[...document.querySelectorAll('.said:last-child > p')].map((e) => e.textContent.replace(/(Alex)\\w+/, '$1'))");
+const label = () => js("document.querySelector('#goes').hidden ? 'hidden' : document.querySelector('#goes span').textContent"), said = () => js("[...document.querySelectorAll('.said:last-child > p')].map((e) => e.matches('.unsent') ? e.textContent : [...e.querySelectorAll('b, .told')].map((x) => x.textContent).join(' · '))");
 test("without --tell, nothing is said of who gets a comment", async () => {
   await read("FUN-1"); await press("m");
   expect(await label()).toBe("hidden");
@@ -279,4 +279,24 @@ test("the comment box says who will get it, ⌘J changes that, and the comment s
 
     put("who-fails"); await read("FUN-3"); await press("m"); await until(label, "Just a note: The room isn't open.");
   } finally { server = plain; await telling.stop(); }
+});
+
+const own = () => js("[...document.querySelectorAll('.row .no + .mark')].map((e) => [e.closest('.row').id, e.getAttribute('aria-label')])");
+test("in the list, a ticket that a session moves while you're on it says its new status, until you go on", async () => {
+  s.store.create({ title: "Last", status: "Todo", project: "Home" }, "Robin"); const id = s.store.all().tickets.at(-1)!.id;
+  await visit(); await js(`document.getElementById(${JSON.stringify(id)}).dispatchEvent(new PointerEvent("pointermove", { bubbles: true, pointerType: "mouse", movementX: 1 }))`); await until(now, id);
+  expect(await own()).toEqual([]);
+  rex(id, { status: "In Review" }); await until(own, [[id, "In Review"]]);
+  await press("j"); await press("k"); await until(own, []);
+});
+test("a number shows one project, and there's no sidebar to press", async () => {
+  await visit(); await press("3"); await until(() => text("#where"), "Shop"); await press("1"); await until(() => text("#where"), "All tickets");
+  expect(await js("document.querySelectorAll('nav').length")).toBe(0);
+});
+test("the font is Fuda's own, and the one you're on is never hidden, up or down a long list", async () => {
+  for (let i = 0; i < 30; i++) s.store.create({ title: `Many ${i}`, status: i % 10 ? "Todo" : "In Progress", project: "Home" }, "Robin");
+  await visit(); await until(() => js("document.fonts.ready.then((f) => [...f].map((x) => x.family + ' ' + x.status))"), ["Paper Mono loaded"]);
+  const seen = () => js("(() => { const r = document.querySelector('.now').getBoundingClientRect(); return [r.top + 6, r.bottom - 6].every((y) => document.elementFromPoint(r.left + 400, y)?.closest('.now')); })()");
+  const all = await js("document.querySelectorAll('.row').length");
+  for (const key of ["j", "k"]) for (let i = 1; i < all; i++) { await press(key); if (!await seen()) await until(async () => [await now(), await seen()], [await now(), true]); }
 });

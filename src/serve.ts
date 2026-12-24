@@ -26,7 +26,7 @@ const settle = (body: string, put: Put) => body.replace(NAMED, (_, words: string
   return words === undefined ? file : `![${words}](${file}`;
 });
 const HEADERS = {
-  "content-security-policy": "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; media-src 'self'; manifest-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+  "content-security-policy": "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; media-src 'self'; manifest-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
   "x-content-type-options": "nosniff", "referrer-policy": "no-referrer", "cache-control": "no-store",
 };
 
@@ -46,6 +46,7 @@ export async function serve(store: Store, o: { port: number; by: string; guard?:
     "/": [file("index.html"), "text/html; charset=utf-8"],
     "/app.js": [await built.outputs[0]!.text(), "text/javascript; charset=utf-8"],
     "/style.css": [file("style.css"), "text/css; charset=utf-8"],
+    "/PaperMono.woff2": [file("PaperMono.woff2"), "font/woff2"],
     "/icon.svg": [file("icon.svg"), "image/svg+xml"],
     "/manifest.json": [file("manifest.json"), "application/manifest+json"],
   };

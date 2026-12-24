@@ -90,8 +90,9 @@ function lay(into: HTMLElement, wanted: HTMLElement[]) {
   for (const e of wanted) if (e === at) at = at.nextSibling; else into.insertBefore(e, at);
   while (at) { const next = at.nextSibling; at.remove(); at = next; }
 }
-const drawRow = (r: Row) => el("a", { class: "row", id: r.id, href: `#${r.id}`, role: "option", tabindex: "-1" },
-  mark(r.priority), el("span", { class: "no" }, r.id), mark(r.status), el("b", {}, r.title),
+/** (its status is the heading's. Only one that kept its place while its status changed has a mark of its own) */
+const drawRow = (r: Row, under: string) => el("a", { class: "row", id: r.id, href: `#${r.id}`, role: "option", tabindex: "-1" },
+  mark(r.priority), el("span", { class: "no" }, r.id), ...(r.status === under ? [] : [mark(r.status)]), el("b", {}, r.title),
   el("span", { class: "lb" }, r.labels.join(", ")), el("span", { class: "pj" }, r.project), when(r.closed ?? r.updated));
 
 function draw() {
@@ -101,7 +102,7 @@ function draw() {
   shown = [];
   for (const [name, group] of groups()) {
     wanted.push(keep(`group ${name}`, group.length, () => el("h2", { role: "presentation" }, mark(name), name, el("span", {}, String(group.length)))));
-    for (const r of group) { wanted.push(keep(r.id, r, () => drawRow(r))); shown.push(r.id); }
+    for (const r of group) { wanted.push(keep(r.id, [r, name], () => drawRow(r, name))); shown.push(r.id); }
   }
   if (!shown.length) wanted.push(el("p", { class: "none" }, view === "Active" ? "Nothing active here." : view === "Backlog" ? "The backlog is empty." : "Nothing closed yet."));
   lay(list, wanted);
@@ -127,9 +128,6 @@ const projects = () => ["", ...[...new Set([...rows.values()].map((r) => r.proje
   ...(project === "-" || [...rows.values()].some((r) => !r.project && !VIEWS.Closed!.includes(r.status)) ? ["-"] : [])];
 const called = (p: string) => p === "" ? "All tickets" : p === "-" ? "No project" : p;
 function drawAround() {
-  const side = keep("side", [projects(), project], () => el("div", { id: "projects" }, ...projects().map((p, i) =>
-    el("button", { "data-project": p, "aria-current": String(p === project) }, called(p), el("kbd", {}, i < 9 ? String(i + 1) : "")))));
-  if (!side.isConnected) $("projects").replaceWith(side);
   $("where").textContent = called(project);
   $("views").replaceChildren(...Object.keys(VIEWS).map((v) => el("button", { "data-do": `Go to ${v.toLowerCase()}`, "aria-pressed": String(v === view), title: `G then ${v[0]}` }, v)));
   document.body.classList.toggle("one", !!project);
@@ -195,6 +193,7 @@ async function show(id: string) {
   $("crumb").textContent = t.project ? `${t.project} › ${id}` : id;
   if (!editing) lay($("text"), drawText(t));
   $("props").replaceChildren(...drawProps(t));
+  $("count").replaceChildren(...(t.comments.length ? ["Comments", el("span", {}, String(t.comments.length))] : []));
   lay($("said"), t.comments.map((c, i) => keep(`said ${i}`, [id, c], () => el("div", { class: "said" }, el("p", {}, el("b", {}, c.by), when(c.at), ...sentTo(c.told)), markdown(c.html, c.files), ...unsent(c)))));
   if (same) page.querySelectorAll("details").forEach((d, i) => { d.open = unfolded[i] ?? false; });
   else { page.scrollTop = 0; comment.value = saved(`comment ${id}`); thumbs(comment); $("reply").classList.toggle("full", !!comment.value); drawGoes(); if (comment.value || document.activeElement === comment) askWho(); }
@@ -217,7 +216,7 @@ const PROPS: [string, string, (t: Row) => [Node | string, string, boolean]][] = 
 const drawProps = (t: Whole) => [...PROPS.map(([name, key, of]) => {
   const [m, text, some] = of(t);
   return el("button", { "data-do": name, title: name, ...(some ? {} : { class: "empty" }) }, m, el("span", {}, text), caps(key));
-}), el("p", {}, t.by === "from Linear" ? "From Linear" : `By ${t.by}`, el("br"), "Created ", when(t.created), el("br"), t.closed ? "Closed " : "Changed ", when(t.closed ?? t.updated))];
+}), el("p", {}, el("span", {}, t.by === "from Linear" ? "From Linear" : `By ${t.by}`), el("span", {}, "Created ", when(t.created)), el("span", {}, t.closed ? "Closed " : "Changed ", when(t.closed ?? t.updated)))];
 
 /** what the server made of the Markdown (safe: src/markdown.ts), with the files it names shown, and the tickets as links */
 function markdown(html: string, files: Named[]) {
@@ -337,7 +336,7 @@ async function chooseGoes() {
 }
 const able = (g: { to: string | null; others: string[] }) => [...(g.to ? [g.to] : []), ...g.others];
 comment.onfocus = askWho;
-const sentTo = (t?: Told) => !t || t.state === "not sent" ? [] : [` · ${{ sending: "Sending to", waking: "Waking", sent: "Sent to" }[t.state]} ${t.to}${t.state === "sent" ? "" : "…"}`];
+const sentTo = (t?: Told) => !t || t.state === "not sent" ? [] : [el("span", { class: "told" }, `${{ sending: "Sending to", waking: "Waking", sent: "Sent to" }[t.state]} ${t.to}${t.state === "sent" ? "" : "…"}`)];
 function unsent(c: Whole["comments"][number]) {
   if (c.told?.state !== "not sent") return [];
   const b = el("button", {}, "Try again"), other = el("button", {}, "Send to…");
@@ -568,7 +567,6 @@ const COMMANDS: Command[] = [
   { name: "Go to backlog", key: "g b", run: () => go({ view: "Backlog" }) },
   { name: "Go to closed", key: "g c", run: () => go({ view: "Closed" }) },
   { name: "Go to project", key: "g p", run: () => menu("Go to project…", (q) => matching(projects().map((p, i) => ({ label: called(p), on: p === project, keys: String(i + 1), run: () => go({ project: p }) })), q)) },
-  { name: "Hide or show the sidebar", key: "[", run: () => save("side", document.body.classList.toggle("noside") ? "off" : "") },
   { name: "Back", key: "Escape", on: () => reading() || picked.size, run: () => { if (reading()) back(); else { picked.clear(); drawPicked(); } } },
   { name: "Commands", key: "⌘k", run: () => menu("Type a command, or find a ticket…", async (q) => [
     ...matching(COMMANDS.filter((c) => c.name !== "Commands" && (!c.on || c.on())).map((c) => ({ label: c.name, keys: c.key, run: c.run })), q), ...(q.length > 1 ? await find(q, openTicket) : [])], about()) },
@@ -576,9 +574,8 @@ const COMMANDS: Command[] = [
 const run = (c?: Command) => { if (c && (!c.on || c.on())) c.run(); };
 
 document.onclick = (e) => {
-  const at = e.target as Element, name = at.closest<HTMLElement>("[data-do]")?.dataset.do, to = at.closest<HTMLElement>("[data-project]")?.dataset.project, row = at.closest(".row");
+  const at = e.target as Element, name = at.closest<HTMLElement>("[data-do]")?.dataset.do, row = at.closest(".row");
   if (name) run(COMMANDS.find((c) => c.name === name));
-  else if (to !== undefined) go({ project: to });
   else if (at.matches(".md img") && !at.closest("a")) enlarge(media().indexOf(at as HTMLImageElement));
   else if (row && !e.metaKey && !e.shiftKey) { e.preventDefault(); openTicket(row.id); }
 };
@@ -669,7 +666,6 @@ function listen() {
     if (events.readyState === EventSource.CLOSED) setTimeout(listen, 3000);
   };
 }
-document.body.classList.toggle("noside", saved("side") === "off");
 try {
   await load();
   if (!projects().includes(project)) project = "";

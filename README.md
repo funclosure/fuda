@@ -7,7 +7,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/list-dark.png">
-    <img src="docs/list-light.png" alt="Fuda's page: a list of tickets grouped by status, with their numbers, labels and projects, and the projects down the side">
+    <img src="docs/list-light.png" alt="Fuda's page: a list of tickets grouped by status. One line runs down it, with the numbers on its left and the titles on its right, and a highlighter marks one of them">
   </picture>
 </p>
 
@@ -37,12 +37,12 @@ fuda comment 1 "Found it: the wire."
 fuda serve                                        # the page, at http://localhost:5290
 ```
 
-`fuda help` is the whole manual. On the page, `⌘K` lists everything you can do, with its key. The ones to start with: `J` `K` to move, `Enter` to open, `C` for a new ticket, `S` for its status, `/` to search, `⌘Z` to undo. Paste or drop a picture while you write, and it's kept with the ticket. `V` shows a ticket's pictures large.
+`fuda help` is the whole manual. On the page, `⌘K` lists everything you can do, with its key. The ones to start with: `J` `K` to move, `Enter` to open, `C` for a new ticket, `S` for its status, `G` `P` or a number for a project, `/` to search, `⌘Z` to undo. Paste or drop a picture while you write, and it's kept with the ticket. `V` shows a ticket's pictures large.
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/ticket-dark.png">
-    <img src="docs/ticket-light.png" alt="One ticket open: its description and comments, with its status, priority, project, labels and links at the side">
+    <img src="docs/ticket-light.png" alt="One ticket open: its status, priority, label and project in the margin, its description beside them, and its comments as a timeline on the line">
   </picture>
 </p>
 
@@ -96,4 +96,4 @@ The page listens on your Mac only. With [Tailscale](https://tailscale.com), `tai
 
 `bun install` once (for the types only), then `bun run test` and `bun run typecheck`. To try things away from your own tickets: `export FUDA_HOME=/tmp/fuda-try`, then `bin/fuda init --prefix TRY`. [docs/design.md](docs/design.md) says how it works and why.
 
-MIT licence.
+MIT licence. The numbers and keys on the page are set in [Paper Mono](https://github.com/paper-design/paper-mono), under [its own licence](web/PaperMono-OFL.txt).

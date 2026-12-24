@@ -5,8 +5,8 @@
 <title>Fuda</title>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
-<meta name="theme-color" content="#f4f4f5" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#0c0c0d" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#faf7f0" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#1f1c18" media="(prefers-color-scheme: dark)">
 <link rel="icon" href="/icon.svg">
 <link rel="apple-touch-icon" href="/icon-180.png">
 <link rel="manifest" href="/manifest.json">
@@ -14,12 +14,13 @@
 </head>
 <body>
 <svg class="sprites" aria-hidden="true">
-  <symbol id="Backlog" viewBox="0 0 14 14"><circle class="ring dash" cx="7" cy="7" r="5.750"/></symbol>
-  <symbol id="Todo" viewBox="0 0 14 14"><circle class="ring" cx="7" cy="7" r="5.750"/></symbol>
-  <symbol id="In-Progress" viewBox="0 0 14 14"><circle class="ring" cx="7" cy="7" r="5.750"/><circle class="pie half" cx="7" cy="7" r="1.750" transform="rotate(-90 7 7)"/></symbol>
-  <symbol id="In-Review" viewBox="0 0 14 14"><circle class="ring" cx="7" cy="7" r="5.750"/><circle class="pie most" cx="7" cy="7" r="1.750" transform="rotate(-90 7 7)"/></symbol>
-  <symbol id="Done" viewBox="0 0 14 14"><circle class="full" cx="7" cy="7" r="6.500"/><path class="cut" d="M4.300 7.200l1.900 1.900 3.600-3.900"/></symbol>
-  <symbol id="Canceled" viewBox="0 0 14 14"><circle class="full" cx="7" cy="7" r="6.500"/><path class="cut" d="M5 5l4 4M9 5l-4 4"/></symbol>
+  <!-- the statuses are the tag of icon.svg: it fills from the stub up, and when it's done the stub is torn off -->
+  <symbol id="Backlog" viewBox="0 0 14 14"><path class="ring dash" d="M3.900.900h6.200L12 2.900V13.100H2V2.900z"/></symbol>
+  <symbol id="Todo" viewBox="0 0 14 14"><path class="ring" d="M3.900.900h6.200L12 2.900V13.100H2V2.900z"/></symbol>
+  <symbol id="In-Progress" viewBox="0 0 14 14"><path class="ring" d="M3.900.900h6.200L12 2.900V13.100H2V2.900z"/><path class="full" d="M2 10.300L12 7.100V13H2z"/></symbol>
+  <symbol id="In-Review" viewBox="0 0 14 14"><path class="full" d="M3.600.200h6.800L12.700 2.600v4L1.300 10.200V2.600z"/><path class="full" d="M1.300 11.900L12.700 8.300v5.500H1.300z"/></symbol>
+  <symbol id="Done" viewBox="0 0 14 14"><path class="full" d="M3.600.200h6.800L12.700 2.600v4L1.300 10.200V2.600z"/><path class="full pale" d="M1.300 11.700L13.050 9.520L12.530 13.780L1.210 12.400z"/></symbol>
+  <symbol id="Canceled" viewBox="0 0 14 14"><path class="ring" d="M3.900.900h6.200L12 2.900V13.100H2V2.900zM2.500 12.500l9-9.500"/></symbol>
   <symbol id="Urgent" viewBox="0 0 14 14"><rect class="full" x="1" y="1" width="12" height="12" rx="3"/><path class="cut" d="M7 4v3.500M7 10v.1"/></symbol>
   <symbol id="High" viewBox="0 0 14 14"><path class="bar" d="M2.500 12V9M7 12V6M11.500 12V3"/></symbol>
   <symbol id="Medium" viewBox="0 0 14 14"><path class="bar" d="M2.500 12V9M7 12V6"/><path class="bar off" d="M11.500 12V3"/></symbol>
@@ -31,25 +32,17 @@
   <symbol id="back" viewBox="0 0 14 14"><path class="ring" d="M8.750 2.750L4.500 7l4.250 4.250"/></symbol>
 </svg>
 
-<nav id="side" aria-label="Projects">
-  <p><svg class="fuda" viewBox="0 0 32 32" aria-hidden="true"><path fill-rule="evenodd" d="M11.57 0.63A2 2 0 0 1 13.02 0L18.98 0A2 2 0 0 1 20.43 0.63L27.45 8.06A2 2 0 0 1 28 9.44L28 15.42A0.8 0.8 0 0 1 27.45 16.18L5.05 23.65A0.8 0.8 0 0 1 4 22.89L4 9.44A2 2 0 0 1 4.55 8.06zM13.4 8a2.6 2.6 0 1 0 5.2 0a2.6 2.6 0 1 0 -5.2 0z"/><path class="stub" d="M4 27.78A0.8 0.8 0 0 1 4.55 27.02L26.95 19.55A0.8 0.8 0 0 1 28 20.31L28 30A2 2 0 0 1 26 32L6 32A2 2 0 0 1 4 30z"/></svg> Fuda</p>
-  <button data-do="Search">Search<kbd>/</kbd></button>
-  <button data-do="New ticket">New ticket<kbd>C</kbd></button>
-  <div id="projects"></div>
-  <button data-do="Commands" class="last">Commands<span class="keys"><kbd>⌘</kbd><kbd>K</kbd></span></button>
-</nav>
-
 <main>
   <section id="tickets">
-    <header><button id="where" data-do="Go to project"></button><div id="views" role="group" aria-label="Which tickets"></div><span id="picked"></span><button class="phone" data-do="Search" aria-label="Search">Search</button><button class="phone" data-do="New ticket" aria-label="New ticket">New</button></header>
+    <header><img class="fuda" src="/icon.svg" alt=""><button id="where" data-do="Go to project" title="Go to project (G P)"></button><div id="views" role="group" aria-label="Which tickets"></div><span id="picked"></span><button class="do" data-do="Search">Search<kbd>/</kbd></button><button class="do" data-do="New ticket" aria-label="New ticket">New<kbd>C</kbd></button><button class="do wide" data-do="Commands">Commands<kbd>⌘K</kbd></button></header>
     <div id="list" role="listbox" aria-label="Tickets" aria-multiselectable="true" tabindex="0"></div>
   </section>
   <section id="ticket" aria-label="Ticket" tabindex="-1">
-    <header><button data-do="Back" aria-label="Back" title="Back (Esc)"><svg class="mark"><use href="#back"/></svg></button><span id="crumb"></span><span id="place"></span><button class="phone" data-do="Commands">Actions</button></header>
+    <header><button data-do="Back" aria-label="Back" title="Back (Esc)"><svg class="mark"><use href="#back"/></svg></button><span id="crumb"></span><span id="place"></span><button class="do phone" data-do="Commands">Actions</button></header>
     <div class="page">
       <div id="text"></div>
       <aside id="props" aria-label="Properties"></aside>
-      <div id="talk"><div id="said"></div>
+      <div id="talk"><h2 id="count"></h2><div id="said"></div>
         <form id="reply"><textarea id="comment" rows="1" placeholder="Leave a comment" aria-label="Leave a comment"></textarea><footer><button type="button" id="goes" data-do="Choose who gets the comment" hidden></button><button type="button" class="pic" data-do="Add a picture" title="Add a picture" aria-label="Add a picture"><svg class="mark"><use href="#picture"/></svg></button><button class="main">Comment<kbd>⌘</kbd><kbd>⏎</kbd></button></footer></form></div>
     </div>
   </section>

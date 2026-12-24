@@ -60,7 +60,7 @@ describe("the server", () => {
     const { at, server } = await page();
     const listening = Bun.spawnSync(["/usr/sbin/lsof", "-nP", `-iTCP:${server.port}`, "-sTCP:LISTEN", "-Fn"]).stdout.toString().split("\n").filter((l) => l.startsWith("n"));
     expect(listening).toEqual([`n127.0.0.1:${server.port}`]);
-    for (const path of ["/", "/app.js", "/style.css", "/icon.svg", "/manifest.json", "/icon-512.png", "/api/tickets", "/api/search?q=a", "/api/ticket/FUN-1", "/api/events", "/files/FUN-1/a.png", "/pasted/0123456789abcdef.png", "/named/FUN-1/0/0", "/nowhere"]) {
+    for (const path of ["/", "/app.js", "/style.css", "/PaperMono.woff2", "/icon.svg", "/manifest.json", "/icon-512.png", "/api/tickets", "/api/search?q=a", "/api/ticket/FUN-1", "/api/events", "/files/FUN-1/a.png", "/pasted/0123456789abcdef.png", "/named/FUN-1/0/0", "/nowhere"]) {
       const r = await fetch(at + path, { headers: { host: "evil.example" } });
       expect([path, r.status]).toEqual([path, 403]);
       expect(r.headers.get("content-security-policy")).toContain("default-src 'none'");
@@ -70,7 +70,7 @@ describe("the server", () => {
     const { at } = await page(), html = await (await fetch(at)).text(), linked = (rel: string) => new RegExp(`<link rel="${rel}" href="([^"]+)">`).exec(html)![1]!;
     const r = await fetch(at + linked("manifest")), app: any = await r.json();
     expect(r.headers.get("content-type")).toBe("application/manifest+json");
-    expect(r.headers.get("content-security-policy")).toBe("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; media-src 'self'; manifest-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'");
+    expect(r.headers.get("content-security-policy")).toBe("default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; media-src 'self'; manifest-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'");
     expect(app).toMatchObject({ name: "Fuda", start_url: "/", display: "standalone" });
     for (const [src, sizes] of [[linked("apple-touch-icon"), "180x180"], ...app.icons.map((i: any) => [i.src, i.sizes])]) {
       const icon = await fetch(at + src), png = Buffer.from(await icon.arrayBuffer());

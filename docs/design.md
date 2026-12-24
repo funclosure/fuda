@@ -71,6 +71,7 @@ Who wrote it: `--by`, else `FUDA_BY`, else the Claude session's id, else the Mac
 
 ## The page
 `fuda serve` opens it at http://localhost:5290. One thing on screen at a time, the list or one ticket, and a key for everything: `⌘K` lists what can be done now, with its key.
+- **The look:** one line runs down every screen. On its left is what's known about a ticket, on its right what it says. The comments are points on it, and it ends where yours goes. A highlighter shows where you are. A status is a mark on the line, the tag of the icon: it fills from the stub up, and when the ticket is done the stub is torn off. In the list only the headings have one, so a ticket that a session moves while you're on it gets its own. Colour is for statuses, urgent things and links. On a phone the list keeps its line, and an open ticket gives its width to the words.
 - **`web/app.ts`** has one table, `COMMANDS`, behind the keys, the menu and the buttons, so they can't disagree. No framework, and nothing loaded from elsewhere.
 - **A change shows at once** and is then saved through the same `src/store.ts`; `⌘Z` takes back what you changed, unless a session has changed it since. The server tells every open page when a file changes, whoever changed it.
 - **Nothing moves under the reader:** a ticket you're on keeps its place if a session moves it, until you go on. Words not sent yet are kept in the browser.
