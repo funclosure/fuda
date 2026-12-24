@@ -316,6 +316,24 @@ test("a project's icon shows by its name wherever the project does, also in a pa
   await until(() => js("!!document.querySelector('#props img')"), false);
   expect(fs.existsSync(join(s.home, "icons/Home.png"))).toBe(false);
 });
+test("on a phone the page itself scrolls, its headings stay in view, and back from a ticket the list is where it was", async () => {
+  for (let i = 0; i < 30; i++) s.store.create({ title: `Shelf ${i}`, status: "Todo", project: "Shelves" }, "Robin");
+  const top = () => js("scrollY");
+  await view.resize(390, 700);
+  try {
+    await visit(); await press("1"); await until(() => js("document.querySelectorAll('.row').length > 29"), true);
+    expect(await js("getComputedStyle(document.querySelector('#list')).overflowY")).toBe("visible");
+    await js("scrollTo(0, 900)"); await until(top, 900);
+    expect(await js("[...document.querySelectorAll('#list h2')].some((h) => { const t = h.getBoundingClientRect(), under = document.querySelector('header').getBoundingClientRect().bottom; return t.top <= under && t.bottom > under + 10; })")).toBe(true);
+    const id = await js("(() => { const r = [...document.querySelectorAll('.row')].find((r) => r.getBoundingClientRect().top > 300); r.click(); return r.id; })()");
+    await until(() => text("#text h1"), file(id).title); await until(top, 0);
+    const at = `Math.abs(document.getElementById("${id}").getBoundingClientRect().top - 300) < 120`;
+    await js("document.querySelector('[data-do=Back]').click()"); await until(() => js("location.hash"), "");
+    await until(() => js(at), true);
+    await js("document.querySelector('#where').click()"); await until(() => js("getComputedStyle(document.documentElement).overflowY"), "hidden");       // (nothing moves behind a menu)
+    await js("document.querySelector('.item').click()"); await until(top, 0);
+  } finally { await view.resize(1200, 800); }
+});
 test("the font is Fuda's own, and the one you're on is never hidden, up or down a long list", async () => {
   for (let i = 0; i < 30; i++) s.store.create({ title: `Many ${i}`, status: i % 10 ? "Todo" : "In Progress", project: "Home" }, "Robin");
   await visit(); await until(() => js("document.fonts.ready.then((f) => [...f].map((x) => x.family + ' ' + x.status))"), ["Paper Mono loaded"]);

@@ -97,6 +97,11 @@ const drawRow = (r: Row, under: string) => el("a", { class: "row", id: r.id, hre
   mark(r.priority), el("span", { class: "no" }, r.id), ...(r.status === under ? [] : [mark(r.status)]), el("b", {}, r.title),
   el("span", { class: "lb" }, r.labels.join(", ")), el("span", { class: "pj" }, ...(r.project ? [icon(r.project) ?? "", r.project] : [])), when(r.closed ?? r.updated));
 
+/** what scrolls: on a phone the whole page, so it goes on behind the browser's bars; else the list or the ticket itself */
+const phone = matchMedia("(max-width: 700px)"), scroller = (box: HTMLElement) => phone.matches ? document.scrollingElement! : box;
+let place = 0;                                                    // (where the list was when a ticket was opened)
+history.scrollRestoration = "manual";
+
 function draw() {
   // (the ticket pointed at stays where it is on the screen, whatever comes or goes above it)
   const before = reading() ? undefined : $(current)?.getBoundingClientRect().top, was = shown;
@@ -110,7 +115,7 @@ function draw() {
   lay(list, wanted);
 
   for (const id of picked) if (!shown.includes(id)) picked.delete(id);
-  if (shown.includes(current)) { point(current, false); if (before !== undefined) list.scrollTop += $(current).getBoundingClientRect().top - before; }
+  if (shown.includes(current)) { point(current, false); if (before !== undefined) scroller(list).scrollTop += $(current).getBoundingClientRect().top - before; }
   else { const i = was.indexOf(current); point(was.slice(i + 1).find((id) => shown.includes(id)) ?? shown[Math.min(Math.max(i, 0), shown.length - 1)] ?? ""); }      // (it went: the one that took its place)
   drawPicked(); drawAround();
 }
@@ -143,7 +148,7 @@ function go(to: { project?: string; view?: string }) {
   kept = null; picked.clear(); current = "";
   project = to.project ?? project; view = to.view ?? view;
   save("project", project); save("view", view);
-  draw(); list.scrollTop = 0; list.focus({ preventScroll: true });
+  draw(); scroller(list).scrollTop = place = 0; list.focus({ preventScroll: true });
 }
 function move(by: number) {
   const from = reading() || current, to = shown[Math.min(Math.max(shown.indexOf(from) + by, 0), shown.length - 1)];
@@ -166,7 +171,10 @@ function back() {
 async function arrive() {
   const id = reading();
   if (location.hash && !id) say(`There's no ${location.hash.slice(1, 40)}.`);
+  const was = document.body.classList.contains("reading");
+  if (id && !was) place = scroller(list).scrollTop;
   document.body.classList.toggle("reading", !!id);
+  if (id && !was) scroller(page).scrollTop = 0;
   stopEditing();
   if (id) {
     settle(id);
@@ -177,6 +185,7 @@ async function arrive() {
   } else {
     open = null; document.title = "Fuda";
     list.focus({ preventScroll: true });
+    if (was) scroller(list).scrollTop = place;
     if (rows.size) { settle(current); point(current); }
   }
 }
@@ -199,7 +208,7 @@ async function show(id: string) {
   $("count").replaceChildren(...(t.comments.length ? ["Comments", el("span", {}, String(t.comments.length))] : []));
   lay($("said"), t.comments.map((c, i) => keep(`said ${i}`, [id, c], () => el("div", { class: "said" }, el("p", {}, el("b", {}, c.by), when(c.at), ...sentTo(c.told)), markdown(c.html, c.files), ...unsent(c)))));
   if (same) page.querySelectorAll("details").forEach((d, i) => { d.open = unfolded[i] ?? false; });
-  else { page.scrollTop = 0; comment.value = saved(`comment ${id}`); thumbs(comment); $("reply").classList.toggle("full", !!comment.value); drawGoes(); if (comment.value || document.activeElement === comment) askWho(); }
+  else { scroller(page).scrollTop = 0; comment.value = saved(`comment ${id}`); thumbs(comment); $("reply").classList.toggle("full", !!comment.value); drawGoes(); if (comment.value || document.activeElement === comment) askWho(); }
 }
 function drawText(t: Whole) {
   const links = [...t.links, ...t.backlinks];
@@ -310,7 +319,7 @@ async function edit() {
     save(`edit ${id}`, ""); leaveEdit(); say(`${id} saved.`);
   });
   $("text").replaceChildren(form); thumbs(body);
-  body.focus(); body.setSelectionRange(0, 0); page.scrollTop = 0;
+  body.focus(); body.setSelectionRange(0, 0); scroller(page).scrollTop = 0;
 }
 function stopEditing() { editing = ""; }
 function leaveEdit() { const id = editing; stopEditing(); open = null; page.focus({ preventScroll: true }); if (id) show(id); }
@@ -360,7 +369,7 @@ onSend($("reply"), async () => {
   const to = tells ? goesNow()?.to : null;
   await server("/api/comment", { id, body: text, ...(to ? { to } : {}) });
   save(`comment ${id}`, "");
-  if (reading() === id) { comment.value = ""; thumbs(comment); $("reply").classList.remove("full"); page.focus({ preventScroll: true }); await show(id); page.scrollTop = page.scrollHeight; }
+  if (reading() === id) { comment.value = ""; thumbs(comment); $("reply").classList.remove("full"); page.focus({ preventScroll: true }); await show(id); scroller(page).scrollTop = scroller(page).scrollHeight; }
 });
 
 // ---- pictures: each waits at the server until the text that names it is sent, and is then kept with it, as one change ----
