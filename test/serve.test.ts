@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { makeGuard, servedNames } from "../src/guard.ts";
 import { render } from "../src/markdown.ts";
 import { look, named } from "../src/named.ts";
+import { kindOf } from "../src/pictures.ts";
 import { serve } from "../src/serve.ts";
 import { emptyFolder, png, run, scratch } from "./scratch.ts";
 
@@ -236,7 +237,7 @@ describe("the pictures and videos a ticket names by path", () => {
     p.store.create({ title: "One", body: "See `~/clip.mp4` and `~/gone.png`." }, "Robin");
     await p.post("/api/comment", { id: "FUN-1", body: "![now](~/a.png)" });
     const t = await p.get("/api/ticket/FUN-1");
-    expect(t.files).toEqual([{ path: "~/clip.mp4", src: "/named/FUN-1/0/0", video: true }, { path: "~/gone.png", why: "isn't there any more" }]);
+    expect(t.files).toEqual([{ path: "~/clip.mp4", src: "/named/FUN-1/0/0", video: true, still: expect.stringMatching(/^\/named\/FUN-1\/0\/0\/still\?\d+$/) }, { path: "~/gone.png", why: "isn't there any more" }]);
     expect(t.comments[0]).toMatchObject({ files: [{ path: "~/a.png", src: "/named/FUN-1/1/0", video: false }], html: '<p><span data-file="~/a.png">now</span></p>\n' });
 
     const whole = await get("/named/FUN-1/0/0");
@@ -257,6 +258,23 @@ describe("the pictures and videos a ticket names by path", () => {
     expect((await get("/named/FUN-1/0/0")).status).toBe(404);
     expect([fs.existsSync(join(p.home, "files")), p.git("status", "--porcelain")]).toEqual([false, ""]);        // (nothing was copied into the tracker)
   });
+  test("a video has a small still, a new one when it changes; one that macOS can't read has none, and holds nothing up", async () => {
+    const p = await page(), at = join(p.folder, "clip.mp4"), still = async () => (await p.get("/api/ticket/FUN-1")).files.map((f: any) => f.still), get = (path: string) => fetch(p.at + path);
+    fs.writeFileSync(at, CLIP); fs.writeFileSync(join(p.folder, "cut.mp4"), CLIP.subarray(0, 300)); fs.writeFileSync(join(p.folder, "a.png"), png());
+    fs.writeFileSync(join(p.folder, "w.webm"), Buffer.from("\x1a\x45\xdf\xa3\x9fB\x82\x84webm", "latin1"));
+    p.store.create({ title: "One", body: "`~/clip.mp4` `~/cut.mp4` `~/w.webm` `~/a.png`" }, "Robin");
+    const [clip, cut, ...none] = await still();
+    expect(none).toEqual([undefined, undefined]);
+    const start = performance.now(), slow = get(cut).then((r) => [r.status, performance.now() - start > 1000]);              // (given up after a few seconds)
+    const r = await get(clip), bytes = Buffer.from(await r.arrayBuffer());
+    expect([r.status, r.headers.get("content-type"), r.headers.get("cache-control"), kindOf(bytes, "")]).toEqual([200, "image/jpeg", "private, max-age=31536000, immutable", "jpg"]);
+    expect(performance.now() - start).toBeLessThan(4000);
+    expect(await slow).toEqual([404, true]);
+    const again = performance.now(); expect((await get(cut)).status).toBe(404); expect(performance.now() - again).toBeLessThan(1000);       // (it isn't tried again)
+    for (const no of ["/named/FUN-1/0/3/still", "/named/FUN-1/0/4/still", "/named/FUN-1/0/0/stills"]) expect([no, (await get(no)).status]).toEqual([no, 404]);
+    fs.utimesSync(at, new Date(), new Date(Date.now() + 5000));
+    expect((await still())[0]).not.toBe(clip);
+  }, 20_000);
 });
 
 describe("a ticket's Markdown", () => {

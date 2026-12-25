@@ -7,7 +7,7 @@ interface Whole extends Row { by: string; body: string; rev: string; html: strin
 /** who a comment went to, and what became of it */
 interface Told { to: string; state: "sending" | "waking" | "sent" | "not sent"; why?: string }
 /** a picture or a video on the Mac that a text names by its path: where to ask for it, or why it can't be shown */
-interface Named { path: string; src?: string; video?: boolean; why?: string }
+interface Named { path: string; src?: string; video?: boolean; still?: string; why?: string }
 interface Link { kind: string; id: string }
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -241,7 +241,7 @@ function markdown(html: string, files: Named[]) {
     const at = [...e.querySelectorAll<HTMLElement>("[data-file]")].find((x) => [x.dataset.file, unescaped(x.dataset.file!)].includes(f.path)) ?? found.find((t) => t.data.includes(f.path))?.parentElement;
     const block = at?.closest("li, td, th, p, h1, h2, h3, h4, h5, h6, summary") ?? e;
     if (!under.has(block)) { const row = el("div", { class: "shown" }); under.set(block, row); if (block === e || block.matches("li, td, th")) block.append(row); else block.after(row); }
-    under.get(block)!.append(f.why ? el("p", { class: "note" }, `${f.path} ${f.why}.`) : f.video ? el("video", { src: f.src!, title: f.path, controls: "", preload: "none" }) : el("img", { src: f.src!, title: f.path, alt: f.path, loading: "lazy" }));
+    under.get(block)!.append(f.why ? el("p", { class: "note" }, `${f.path} ${f.why}.`) : f.video ? el("video", { src: f.src!, title: f.path, controls: "", preload: "none", ...(f.still ? { poster: f.still } : {}) }) : el("img", { src: f.src!, title: f.path, alt: f.path, loading: "lazy" }));
   }
   for (const t of found.filter((t) => !t.parentElement!.closest("a, pre, code"))) {
     const parts = t.data.split(/\b([A-Z][A-Z0-9]*-[1-9]\d*)\b/);

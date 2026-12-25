@@ -209,7 +209,7 @@ test("a video a ticket names has a player: nothing is asked for before Play, it 
   await until(async () => [await shown("video"), await js("document.querySelector('#text .shown img')?.naturalWidth"), await note()], [1, 1, ["~/gone.mov isn't there any more."]]);
   expect(await js("[...document.querySelectorAll('#text .shown')].map((e) => e.parentElement.tagName)")).toEqual(["DIV", "LI"]);
   await Bun.sleep(300);
-  expect(asked.filter((a) => a !== "/named/FUN-2/0/2")).toEqual([]);
+  expect(asked.filter((a) => a !== "/named/FUN-2/0/2")).toEqual(["/named/FUN-2/0/0/still"]);                       // (only a small still of it)
   await js("(() => { const v = document.querySelector('#text video'); v.muted = true; v.loop = true; v.play().catch(() => {}); return 0; })()");
   await until(() => js("document.querySelector('#text video').currentTime > 0.1"), true);
   await js("(() => { const v = document.querySelector('#text video'); window.jumped = 0; v.addEventListener('seeked', () => window.jumped++, { once: true }); v.currentTime = 3; return 0; })()");

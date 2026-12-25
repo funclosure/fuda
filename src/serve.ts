@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { find } from "./find.ts";
 import { makeGuard } from "./guard.ts";
 import { render } from "./markdown.ts";
-import { HOME, look as lookAt, named } from "./named.ts";
+import { HOME, look as lookAt, named, stillOf } from "./named.ts";
 import { onChange, type OnChange } from "./onchange.ts";
 import { iconFrom, kindOf, KINDS } from "./pictures.ts";
 import { iconOf, Store, type Put, type Unreadable } from "./store.ts";
@@ -25,6 +25,8 @@ const settle = (body: string, put: Put) => body.replace(NAMED, (_, words: string
   const file = put(words || "picture", bytes);
   return words === undefined ? file : `![${words}](${file}`;
 });
+/** for what has another address whenever it changes */
+const FOREVER = "private, max-age=31536000, immutable";
 const HEADERS = {
   "content-security-policy": "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; media-src 'self'; manifest-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
   "x-content-type-options": "nosniff", "referrer-policy": "no-referrer", "cache-control": "no-store",
@@ -82,8 +84,12 @@ export async function serve(store: Store, o: { port: number; by: string; guard?:
   /** the files a text names, for the page: where to ask for each, or why it can't be shown. `n`: 0 is the description, 1 the first comment */
   const filesOf = (t: Ticket, n: number) => Promise.all(named(n ? t.comments[n - 1]!.body : t.body, home).map(async (path, i) => {
     const f = await lookAt(path, home);
-    return "why" in f ? { path, why: f.why } : { path, src: `/named/${t.id}/${n}/${i}`, video: f.type.startsWith("video/") };
+    if ("why" in f) return { path, why: f.why };
+    const src = `/named/${t.id}/${n}/${i}`, video = f.type.startsWith("video/");
+    return { path, src, video, ...(video && f.type !== "video/webm" ? { still: `${src}/still?${f.changed}` } : {}) };          // (macOS doesn't read WebM)
   }));
+  /** each video's still, made when it's first asked for, and again when the video has changed */
+  const stills = new Map<string, ReturnType<typeof stillOf>>(), stopped = new AbortController();
   // What's written on the page can go to whoever works on the ticket. Only this server passes a comment on, and only one
   // written here: from the command line anyone can sign as anyone, and sessions would answer each other for ever.
   const post: Teller | undefined = o.tell ? teller(o.tell, o.limits) : undefined, now = new Map<string, Told>();        // (`now`: what's under way)
@@ -216,11 +222,17 @@ export async function serve(store: Store, o: { port: number; by: string; guard?:
       if (fs.lstatSync(at, { throwIfNoEntry: false })?.isFile()) return new Response(Bun.file(at), { headers: type ? { "content-type": type } : { "content-type": "application/octet-stream", "content-disposition": "attachment" } });
     }
     // (only the ones it told of: no other path is asked of the disk)
-    if (path.startsWith("/icons/") && Object.values(icons).some((i) => i.split("?")[0] === path)) return new Response(Bun.file(join(store.home, path)), { headers: { "content-type": "image/png", "cache-control": "private, max-age=31536000, immutable" } });
-    const place = /^\/named\/([A-Z][A-Z0-9]*-\d+)\/(\d{1,5})\/(\d{1,5})$/.exec(path);
+    if (path.startsWith("/icons/") && Object.values(icons).some((i) => i.split("?")[0] === path)) return new Response(Bun.file(join(store.home, path)), { headers: { "content-type": "image/png", "cache-control": FOREVER } });
+    const place = /^\/named\/([A-Z][A-Z0-9]*-\d+)\/(\d{1,5})\/(\d{1,5})(\/still)?$/.exec(path);
     if (place) {
       const t = get(place[1]), n = Number(place[2]), at = named((n ? t.comments[n - 1]?.body : t.body) ?? "", home)[Number(place[3])];
       const f = at ? await lookAt(at, home) : { why: "isn't named there" };
+      if ("file" in f && place[4]) {
+        const key = `${f.changed} ${f.file}`;
+        if (f.type.startsWith("video/") && !stills.has(key)) stills.set(key, stillOf(f.file, stopped.signal));
+        const still = await stills.get(key);
+        return still ? new Response(still, { headers: { "content-type": "image/jpeg", "cache-control": FOREVER } }) : Response.json({ error: "there's no still of it" }, { status: 404 });
+      }
       if ("file" in f) return new Response(Bun.file(f.file), { headers: { "content-type": f.type, "accept-ranges": "bytes" } });        // (Bun answers byte ranges itself)
       return Response.json({ error: `${at ?? "It"} ${f.why}.` }, { status: 404 });
     }
@@ -243,5 +255,5 @@ export async function serve(store: Store, o: { port: number; by: string; guard?:
   catch (e: any) { watchers.forEach((w) => w.close()); throw e.code === "EADDRINUSE" ? new FudaError(`port ${o.port} is taken: Fuda's page may be open there already. Another one: --port ${o.port + 1}`) : e; }
   guard ??= makeGuard(server.port!);
   if (o.onChange) { after = onChange(o.onChange, o.times); after.changed(); }     // (once now: something may have changed while no server ran)
-  return { url: `http://localhost:${server.port}`, port: server.port, stop() { watchers.forEach((w) => w.close()); clearTimeout(soon); after?.stop(); post?.stop(); open.forEach((c) => { try { c.close(); } catch {} }); return server.stop(true); } };
+  return { url: `http://localhost:${server.port}`, port: server.port, stop() { stopped.abort(); watchers.forEach((w) => w.close()); clearTimeout(soon); after?.stop(); post?.stop(); open.forEach((c) => { try { c.close(); } catch {} }); return server.stop(true); } };
 }
