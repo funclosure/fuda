@@ -347,6 +347,17 @@ test("on a phone the page itself scrolls, its headings stay in view, and back fr
     await js("document.querySelector('.item').click()"); await until(top, 0);
   } finally { await view.resize(1200, 800); }
 });
+test("on a phone the buttons at the top are icons, as wide as a finger and with a name; on the Mac they're words with their keys", async () => {
+  const id = s.store.create({ title: "Oil the hinge", status: "Todo", project: "Home" }, "Robin").id;
+  const buttons = () => js(`[...document.querySelectorAll("header .do")].filter((b) => b.offsetWidth).map((b) => { const r = b.getBoundingClientRect(), i = b.querySelector("svg");
+    return [b.ariaLabel ?? "", b.innerText.replace(/\\s+/g, " ").trim(), !!i?.getBoundingClientRect().width, r.width >= 44 && r.height >= 44 && r.right <= innerWidth]; })`);
+  await view.resize(390, 700);
+  try {
+    await visit(); await until(buttons, [["Search", "", true, true], ["New ticket", "", true, true]]);
+    await visit("#" + id); await until(buttons, [["Actions", "", true, true]]);
+  } finally { await view.resize(1200, 800); }
+  await visit(); await until(async () => (await buttons()).map((b: any[]) => [b[1].replace(" ", ""), b[2]]), [["Search/", false], ["NewC", false], ["Commands⌘K", false]]);
+});
 test("the font is Fuda's own, and the one you're on is never hidden, up or down a long list", async () => {
   for (let i = 0; i < 30; i++) s.store.create({ title: `Many ${i}`, status: i % 10 ? "Todo" : "In Progress", project: "Home" }, "Robin");
   await visit(); await until(() => js("document.fonts.ready.then((f) => [...f].map((x) => x.family + ' ' + x.status))"), ["Paper Mono loaded"]);

@@ -55,6 +55,8 @@ header { position: sticky; top: 0; z-index: 2; display: flex; align-items: cente
 #here { position: absolute; left: calc(var(--m) - 46px); top: 25px; width: 22px; height: 22px; }
 .do { flex: none; height: 32px; padding: 0 8px; color: var(--soft); }
 .do kbd { margin-left: 7px; }
+.do .mark { display: none; }
+.dots { stroke-width: 2.200; }
 .do:hover, #views button:hover { color: var(--ink); }
 .do:last-child { margin-right: -8px; }
 
@@ -246,9 +248,11 @@ dialog[open] { animation: in var(--t); }
   body { font-size: 15px; }
   kbd, .keys, .row > .mark, .row .lb, .row time { display: none; }
   .phone { display: block; }
-  .do { height: 44px; padding: 0 6px; font-size: 15px; }
-  .do:last-child { margin-right: 0; }
-  header { gap: 6px; height: auto; padding: 6px 8px 10px var(--w); }
+  /* (as wide as a finger; the icon itself ends where the titles do) */
+  .do:not(.wide) { display: grid; place-items: center; align-self: center; width: 44px; height: 44px; margin: 0; padding: 0; }
+  .do .mark { display: block; width: 20px; height: 20px; color: var(--ink); }
+  .do span { display: none; }
+  header { gap: 6px 0; height: auto; padding: 6px 2px 10px var(--w); }
   #tickets header { flex-wrap: wrap; padding-top: 6px; }
   #here { left: calc(var(--m) - 32px); top: 17px; }
   #where { height: 44px; margin-right: auto; font-size: 16px; }
@@ -268,7 +272,7 @@ dialog[open] { animation: in var(--t); }
   .row:active b, #list:focus .row:active b { background: var(--marker); }
   #ticket, #ticket header { background: var(--bg); }
   #crumb .mark { position: static; margin-right: 8px; vertical-align: -2px; box-shadow: none; }
-  #ticket header { height: 52px; padding: 0 8px 0 4px; }
+  #ticket header { height: 52px; padding: 0 2px 0 4px; }
   [data-do=Back] { position: static; height: 44px; padding: 0 14px 0 7px; }
   .page { display: flex; flex-direction: column; min-height: calc(100svh - 52px); padding: 8px 20px 96px; }
   #text { padding: 0; }
