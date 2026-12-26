@@ -202,9 +202,8 @@ async function show(id: string) {
   open = t;
   if (!same) for (const key of made.keys()) if (/^(text|said) /.test(key)) made.delete(key);
   document.title = `${id} ${t.title}`;
-  $("crumb").textContent = t.project ? `${t.project} › ${id}` : id;
   if (!editing) lay($("text"), drawText(t));
-  $("props").replaceChildren(...drawProps(t));
+  drawFacts(t);
   $("count").replaceChildren(...(t.comments.length ? ["Comments", el("span", {}, String(t.comments.length))] : []));
   lay($("said"), t.comments.map((c, i) => keep(`said ${i}`, [id, c], () => el("div", { class: "said" }, el("p", {}, el("b", {}, c.by), when(c.at), ...sentTo(c.told)), markdown(c.html, c.files), ...unsent(c)))));
   if (same) page.querySelectorAll("details").forEach((d, i) => { d.open = unfolded[i] ?? false; });
@@ -225,6 +224,11 @@ const PROPS: [string, string, (t: Row) => [Node | string, string, boolean]][] = 
   ["Change labels", "l", (t) => [mark("label"), t.labels.join(", ") || "No labels", !!t.labels.length]],
   ["Move to project", "P", (t) => [(t.project && icon(t.project)) || mark("project"), t.project || "No project", !!t.project]],
 ];
+/** what's known about it: in the margin beside the text, and its status at the top too, so the comments still have it in view */
+function drawFacts(t: Whole) {
+  $("crumb").replaceChildren(mark(t.status), t.project ? `${t.project} › ${t.id}` : t.id);
+  $("props").replaceChildren(...drawProps(t));
+}
 const drawProps = (t: Whole) => [...PROPS.map(([name, key, of]) => {
   const [m, text, some] = of(t);
   return el("button", { "data-do": name, title: name, ...(some ? {} : { class: "empty" }) }, m, el("span", {}, text), caps(key));
@@ -403,7 +407,7 @@ function add(files: File[]) {
 }
 /** a project's icon, from any picture; if it has one, it can also go */
 function changeIcon(project: string) {
-  const send = async (q: object, said: string) => { try { ({ icons } = await server("/api/icon", { project, ...q })); draw(); if (open) $("props").replaceChildren(...drawProps(open)); say(said); } catch (e: any) { say(e.message); } };
+  const send = async (q: object, said: string) => { try { ({ icons } = await server("/api/icon", { project, ...q })); draw(); if (open) drawFacts(open); say(said); } catch (e: any) { say(e.message); } };
   const another = () => choose("image/*,.icns", false, async ([f]) => { if (!f) return; if (f.size > 10e6) return say(`${f.name} is ${(f.size / 1e6).toFixed(1)} MB; the most for a picture is 10.`); send({ name: f.name, data: await base64(f) }, `${project} has a new icon.`); });
   if (!icons[project]) return another();
   menu(`The icon of ${project}…`, (q) => matching([{ label: "Choose another picture…", run: another }, { label: "Remove it", run: () => send({}, `${project} has no icon now.`) }], q));
@@ -440,7 +444,7 @@ async function change(what: { id: string; to: Fields; path: string; q: object; b
     return change(what.map(({ id, to, path, q, back }, i) => ({ id, path, q: path === "/api/change" ? { ...back, was: to } : back, back: q, to: Object.fromEntries(Object.keys(to).map((k) => [k, (old[i] as any)[k]])) })), "", true);
   } });
   draw();
-  if (open && what.some((w) => w.id === open!.id)) { Object.assign(open, rows.get(open.id)); $("props").replaceChildren(...drawProps(open)); }
+  if (open && what.some((w) => w.id === open!.id)) { Object.assign(open, rows.get(open.id)); drawFacts(open); }
   if (!undoing) say(`${plural(what.map((w) => w.id))}: ${said}`, "Undo", undo);
   const stay: string[] = [];
   let wrong = "";

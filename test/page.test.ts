@@ -316,6 +316,19 @@ test("a project's icon shows by its name wherever the project does, also in a pa
   await until(() => js("!!document.querySelector('#props img')"), false);
   expect(fs.existsSync(join(s.home, "icons/Home.png"))).toBe(false);
 });
+test("nothing in the margin lies on anything else, however far a ticket is scrolled, and its status stays in view", async () => {
+  const comments = Array.from({ length: 12 }, () => ({ at: new Date().toISOString(), by: "Robin", body: "Some words.\n\nAnd more." }));
+  const over = () => js(`(() => { const box = (e) => { const r = document.createRange(); r.selectNodeContents(e); return r.getBoundingClientRect(); }, facts = [...document.querySelectorAll("#props p span, #props button > span")].map(box), names = [...document.querySelectorAll(".said > p:first-child > *")].map(box);
+    return [names.length, facts.filter((f) => names.some((n) => f.top < n.bottom - 2 && n.top < f.bottom - 2)).length]; })()`);
+  for (const body of ["", "Many words.\n\n".repeat(40)]) {
+    rex("FUN-1", { body, comments, status: "In Review" });
+    await visit("/#FUN-1"); await until(async () => (await over())[0], 24);
+    for (const y of [0, 60, 200, 1200, 1500, 1700, 9999]) { await js(`document.querySelector("#ticket").scrollTop = ${y}`); expect([y, await over()]).toEqual([y, [24, 0]]); }
+    expect(await js("document.querySelector('#crumb .mark').getBoundingClientRect().top")).toBeGreaterThan(0);
+  }
+  rex("FUN-1", { status: "Todo" });
+  await until(() => js("document.querySelector('#crumb .mark').getAttribute('aria-label')"), "Todo");
+});
 test("on a phone the page itself scrolls, its headings stay in view, and back from a ticket the list is where it was", async () => {
   for (let i = 0; i < 30; i++) s.store.create({ title: `Shelf ${i}`, status: "Todo", project: "Shelves" }, "Robin");
   const top = () => js("scrollY");
